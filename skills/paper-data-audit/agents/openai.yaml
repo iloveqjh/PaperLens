@@ -1,0 +1,4 @@
+interface:
+  display_name: "论文综合复核"
+  short_description: "检查正文、图表、统计与引文，追溯研究设计、伦理和出版记录"
+  default_prompt: "请用 $paper-data-audit 综合复核这批论文，逐项标出证据位置、复算结果、正常解释与缺失材料，并区分已核实事实和待确认问题。"

@@ -1,0 +1,39 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <Style TargetType="Button">
+  <Setter Property="Cursor" Value="Hand"/>
+  <Setter Property="Background" Value="Transparent"/>
+  <Setter Property="BorderBrush" Value="Transparent"/>
+  <Setter Property="Padding" Value="11,0"/>
+  <Setter Property="HorizontalContentAlignment" Value="Center"/>
+  <Setter Property="Template">
+   <Setter.Value><ControlTemplate TargetType="Button">
+    <Border x:Name="Edge" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}">
+     <Grid><Border x:Name="Hover" CornerRadius="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"/>
+      <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+     </Grid>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Background" Value="#29959595"/></Trigger>
+     <Trigger Property="IsPressed" Value="True"><Setter TargetName="Edge" Property="Opacity" Value="0.65"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Edge" Property="BorderBrush" Value="#888888"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Edge" Property="Opacity" Value="0.44"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value>
+  </Setter>
+ </Style>
+ <ControlTemplate x:Key="Field" TargetType="Control">
+  <Border Background="{TemplateBinding Background}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" BorderBrush="{TemplateBinding BorderBrush}">
+   <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Focusable="False" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Hidden"/>
+  </Border>
+ </ControlTemplate>
+ <Style TargetType="ScrollBar">
+  <Setter Property="Width" Value="9"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
+   <Grid Background="Transparent"><Track x:Name="PART_Track" IsDirectionReversed="True">
+    <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0"/></Track.DecreaseRepeatButton>
+    <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0"/></Track.IncreaseRepeatButton>
+    <Track.Thumb><Thumb><Thumb.Template><ControlTemplate><Border Margin="2,1" CornerRadius="3" Background="#80929292"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+   </Track></Grid>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+</ResourceDictionary>

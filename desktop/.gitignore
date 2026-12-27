@@ -1,0 +1,10 @@
+/runtime/
+/*.exe
+/*.zip
+/qa-output/
+__pycache__/
+*.pyc
+.env*
+*.user
+*.pdb
+.vs/
