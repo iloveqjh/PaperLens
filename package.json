@@ -1,0 +1,23 @@
+{
+  "name": "paperlens-web",
+  "version": "2.4.0",
+  "private": true,
+  "description": "PaperLens 论文检索与复核，支持题录英译中、证据定位和汇报导出",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "build": "node tools/build.cjs",
+    "check": "node tools/build.cjs --check",
+    "test": "node tools/test.cjs",
+    "demo": "node tools/demo.cjs",
+    "init-admin": "node tools/init-admin.cjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "nodemailer": "11.4.1",
+    "@hyzyla/pdfium": "2.1.13"
+  },
+  "license": "PolyForm-Noncommercial-1.0.0"
+}

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="description" content="在 PaperLens 按学校、学院、作者、期刊和日期检索论文，批量核对数据、图像与文字，导出可编辑的 PPT 汇报。">
+<title>PaperLens · 让每个人都能自己查论文</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/account-quota.css">
+<link rel="stylesheet" href="/cnki.css">
+<link rel="stylesheet" href="/review-chat.css">
+</head>
+<body>
+<div id="app"></div>
+<div id="menuLayer"></div>
+<div id="overlay"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="fileInput" multiple hidden accept=".xlsx,.xlsm,.csv,.tsv,.pdf,.txt,.md,.markdown,.jpg,.jpeg,.png,.webp">
+<input type="file" id="idListInput" hidden accept=".ris,.csv,.tsv,.txt,.bib">
+<input type="file" id="folderInput" webkitdirectory directory multiple hidden>
+<noscript><div style="padding:40px;color:#f5f5f6;background:#101011;min-height:100vh">PaperLens 需要启用 JavaScript 才能运行。</div></noscript>
+<script src="/reading.js" defer></script>
+<script src="/translate.js" defer></script>
+<script src="/account.js" defer></script>
+<script src="/cnki-feed.js" defer></script>
+<script src="/cnki.js" defer></script>
+<script src="/review-chat.js" defer></script>
+<script src="/app.js" defer></script>
+</body>
+</html>

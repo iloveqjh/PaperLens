@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>PaperLens · 站点管理</title>
+  <link rel="stylesheet" href="/admin.css">
+  <script src="/admin.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="bar frame">
+      <div class="brand">
+        <svg viewBox="0 0 100 100" width="28" height="28" fill="currentColor" aria-hidden="true"><path d="M7 48C7 25 25 7 48 7H91L78 20H48A28 28 0 0 0 20 48V70L7 83ZM93 52C93 75 75 93 52 93H9L22 80H52A28 28 0 0 0 80 52V30L93 17ZM30 63V48A18 18 0 0 1 48 30H63ZM37 70 70 37V52A18 18 0 0 1 52 70Z"/></svg>
+        PaperLens <span>站点管理</span>
+      </div>
+      <div class="tools" id="session" hidden>
+        <span class="expiry" title="登录剩余时间">剩余 <time id="remaining"></time></span>
+        <button type="button" id="edit">修改密码</button>
+        <button type="button" id="logout">退出登录</button>
+      </div>
+    </div>
+  </header>
+  <main class="frame">
+    <noscript>请启用 JavaScript 后再登录。</noscript>
+    <p id="alert" class="message" role="alert" hidden></p>
+    <p id="notice" class="message" role="status" hidden></p>
+    <section id="auth" class="card">
+      <h1 id="authHeading">管理员登录</h1>
+      <p id="hint">登录后可查看站点运行情况，调整共享 AI 服务。</p>
+      <form id="access" method="post" novalidate>
+        <label><span id="currentLabel">管理密码</span>
+          <input type="password" autocomplete="current-password" id="password" required maxlength="256" aria-describedby="hint">
+        </label>
+        <div id="replacement" hidden>
+          <label>新密码
+            <input type="password" id="newPassword" autocomplete="new-password" maxlength="256" aria-describedby="passwordRule">
+          </label>
+          <p id="passwordRule">12–128 个字符，不能与当前密码相同。</p>
+          <label>确认新密码
+            <input type="password" id="confirmPassword" autocomplete="new-password" maxlength="256">
+          </label>
+        </div>
+        <button class="solid" id="submit" type="submit">登录</button>
+        <button id="cancel" type="button" hidden>取消</button>
+      </form>
+    </section>
+    <section id="dashboard" hidden>
+      <div class="section-head">
+        <h1>运行概览</h1>
+        <div class="tools">
+          <span id="updated"></span>
+          <button type="button" id="refresh">刷新</button>
+        </div>
+      </div>
+      <div id="data" hidden>
+        <section id="sitePanel" class="card panel site-panel" aria-labelledby="siteTitle">
+          <div aria-live="polite">
+            <h2 id="siteTitle">主站状态待确认</h2>
+            <p id="siteNote">请刷新以确认主站状态。</p>
+          </div>
+          <button id="shutdown" class="danger" type="button" aria-haspopup="dialog" hidden>全站拉闸</button>
+        </section>
+        <dl class="metrics card">
+          <div><dt>今日共享送审</dt><dd><strong id="usedToday"></strong> 篇</dd></div>
+          <div><dt>今日活跃 IP</dt><dd><strong id="activeIps"></strong> 个</dd></div>
+          <div><dt>正在处理</dt><dd><strong id="activeJobs"></strong> 批</dd></div>
+          <div><dt>注册账号</dt><dd><strong id="accounts"></strong> 个</dd></div>
+        </dl>
+        <section class="card panel" aria-labelledby="sharingTitle">
+          <div class="section-head">
+            <h2 id="sharingTitle">共享 AI</h2>
+            <div class="status">
+              <span id="availability" role="status"></span>
+              <button type="button" class="toggle" id="pause" role="switch" aria-label="共享 AI" aria-checked="false" aria-describedby="sharedNote" disabled></button>
+            </div>
+          </div>
+          <p id="sharedNote">暂停后，规则复核和个人 Key 仍可使用。</p>
+          <dl class="rows">
+            <div><dt>模型</dt><dd id="model"></dd></div>
+            <div><dt>当前限制</dt><dd id="policy"></dd></div>
+          </dl>
+          <form id="quotaForm" class="control" method="post" novalidate>
+            <div>
+              <label for="dailyLimit">每个 IP 每日免费篇数</label>
+              <p id="limitHint">可设 1–1000 篇，北京时间零点重置。</p>
+            </div>
+            <div class="quota-edit">
+              <input type="number" inputmode="numeric" id="dailyLimit" min="1" max="1000" step="1" required autocomplete="off" aria-describedby="limitHint limitStatus">
+              <button type="submit" class="solid" id="limitSave" disabled>保存额度</button>
+            </div>
+          </form>
+          <p id="limitStatus" class="inline-status" role="status" hidden></p>
+        </section>
+        <section id="usagePanel" class="card panel" aria-labelledby="usageTitle">
+          <div class="section-head">
+            <h2 id="usageTitle">账号用量</h2>
+            <button type="button" id="usageRefresh">刷新用量</button>
+          </div>
+          <p class="usage-key" id="usageHint"><strong>今日</strong> / 累计 · 自 2.4 起按北京时间统计。复核按提交篇数计，模型失败也计入。联网按发起次数计。</p>
+          <form id="usageSearch" role="search" method="post" aria-label="筛选账号">
+            <input id="userQuery" type="search" autocomplete="off" maxlength="64" aria-label="用户名" placeholder="搜索用户名">
+            <button type="submit" class="solid" id="usageFind">查询</button>
+            <button type="button" id="usageClear" hidden>清除</button>
+          </form>
+          <p id="usageStatus" class="inline-status" role="status" hidden></p>
+          <table id="usageTable" aria-labelledby="usageTitle" aria-describedby="usageHint" hidden>
+            <thead><tr>
+              <th scope="col">账号</th>
+              <th scope="col">共享 AI<span>篇</span></th>
+              <th scope="col">个人 AI<span>篇</span></th>
+              <th scope="col">仅规则<span>篇</span></th>
+              <th scope="col">联网<span>次</span></th>
+              <th scope="col">历史<span>条</span></th>
+              <th scope="col">最近登录</th>
+              <th scope="col">最近复核</th>
+            </tr></thead>
+            <tbody id="usageRows"></tbody>
+          </table>
+          <div class="section-head usage-nav">
+            <span id="usageCount" role="status"></span>
+            <div class="tools">
+              <button type="button" id="usagePrev" disabled>上一页</button>
+              <button type="button" id="usageNext" disabled>下一页</button>
+            </div>
+          </div>
+        </section>
+        <section class="card panel">
+          <h2>服务状态</h2>
+          <dl class="rows">
+            <div><dt>版本</dt><dd id="version"></dd></div>
+            <div><dt>已运行</dt><dd id="uptime"></dd></div>
+            <div><dt>进程内存</dt><dd id="rssMB"></dd></div>
+            <div><dt>系统可用内存</dt><dd id="freeMB"></dd></div>
+          </dl>
+        </section>
+      </div>
+    </section>
+  </main>
+  <dialog id="switchDialog" aria-labelledby="switchTitle" aria-describedby="switchNote">
+    <form id="switchForm" method="dialog">
+      <h2 id="switchTitle"></h2>
+      <p id="switchNote"></p>
+      <label>请输入 <strong id="confirmWord"></strong> 确认
+        <input id="confirmText" type="text" autocomplete="off" spellcheck="false" autocapitalize="characters" maxlength="7" required>
+      </label>
+      <div class="switch-actions">
+        <button id="switchCancel" type="button">取消</button>
+        <button id="switchApply" type="submit" class="danger" disabled>确认拉闸</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

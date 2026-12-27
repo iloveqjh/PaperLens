@@ -1,0 +1,116 @@
+/* The CNKI journal selection reuses the main plaza cards and title covers. */
+.ck{width:100%;padding:12px 34px 44px;overscroll-behavior:contain}
+.ck-inner{max-width:1120px;margin:auto;overflow-wrap:anywhere}
+.ck-title,.ck-search,.ck-query,.ck-sub,.ck-bar,.ck-tools,.ck-summary,.ck-meta,.ck-pager{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ck-title,.ck-sub,.ck-meta{justify-content:space-between}
+.ck h1,.ck h2{margin:0;font-weight:600;letter-spacing:-.025em}
+.ck h1{font-size:27px}.ck h2{font-size:18px;margin-right:auto}
+.ck button:not(.btn){display:inline-flex;align-items:center;gap:5px;color:var(--soft);font-size:13px}
+.ck button:not(.btn):hover,.ck summary:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.ck-search{margin-top:22px}
+.ck-query{flex:1;min-width:230px;background:var(--field);padding:0 15px;border:1px solid var(--edge);border-radius:23px;color:var(--muted);flex-wrap:nowrap}
+.ck-query:focus-within,.ck textarea:focus,.ck-filters input:focus{border-color:var(--soft)}
+.ck-query input{flex:1;min-width:0;height:44px;border:none;outline:none;background:none;color:var(--ink)}
+.ck input::placeholder,.ck textarea::placeholder{color:var(--muted)}
+.ck-search a.btn{height:46px;border-radius:24px;padding:0 20px;text-decoration:none}
+.ck-sub,.ck-hint,.ck-meta,.ck-row details,.ck-byline,.ck-summary{color:var(--muted);font-size:13px;line-height:1.65}
+.ck-sub{padding:10px 4px}
+.ck-import,.ck-bar{margin-top:26px}
+.ck .ck-drop:not(.btn){width:100%;padding:36px 16px;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:20px;border:1px dashed var(--muted);min-height:188px;color:var(--muted);text-decoration:none}
+.ck-drop strong{font-weight:550;font-size:17px;color:var(--ink);margin-top:9px}
+.ck-drop span{text-align:center}
+.ck .ck-drop:not(.btn):hover{background:var(--field);text-decoration:none;color:var(--soft)}
+.ck summary{cursor:pointer}
+.ck-paste{margin:15px 0;border:1px solid var(--edge);border-radius:15px;padding:14px 18px}
+.ck textarea,.ck-filters input{width:100%;min-width:0;padding:10px 12px;border:1px solid var(--edge);border-radius:12px;background:var(--field);outline:none}
+.ck textarea{margin:14px 0 8px;resize:vertical}
+.ck-filters{display:grid;grid-template-columns:1.45fr 1fr 1fr 1fr .65fr;gap:8px;scroll-margin:12px}
+.ck-summary{padding:14px 0 10px;color:var(--soft)}
+.ck-summary button:first-child{margin-left:auto}
+.ck-hint{margin:9px 0 16px}
+.ck-row{padding:18px 0;border-top:1px solid var(--edge)}
+.ck-row label{display:flex;gap:13px;align-items:flex-start;cursor:pointer}
+.ck-row input{margin:4px 0 0;width:17px;height:17px;flex:none;accent-color:var(--accent);cursor:pointer}
+.ck-row strong{display:block;font-size:16px;font-weight:550}
+.ck-byline{display:block;margin-top:4px;color:var(--soft)}
+.ck-meta,.ck-row details{margin:6px 0 0 30px}
+.ck-row details p{color:var(--soft);max-width:76ch}
+.ck-pager,.ck-empty{margin:24px auto;text-align:center;justify-content:center}
+@media(max-width:880px){
+  .ck{padding:10px 18px 36px}
+  .ck-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ck-filters input:first-child{grid-column:1/-1}
+  .ck-sub{gap:6px}
+}
+@media(max-width:540px){
+  .ck-search{margin-top:14px}
+  .ck-query,.ck-search a.btn{width:100%;flex:1 1 100%}
+  .ck .ck-tools .btn{width:100%}
+  .ck .ck-summary button:first-child{margin-left:0}
+  .ck .ck-drop:not(.btn){min-height:144px;padding:24px 12px}
+  .ck h1{font-size:23px}
+  .ck h2{flex-basis:100%}
+  .ck-filters input,.ck-query input,.ck textarea{font-size:16px}
+}
+
+.ck-title a,.ck-square .open-cover{text-decoration:none}
+.ck-tabs,.ck-wall-dates,.ck-wall-dates label,.ck-wall-meta{display:flex;align-items:center}
+.ck-tabs{margin-top:14px;gap:24px;border-bottom:1px solid var(--edge)}
+.ck .ck-tabs button{font-size:14px;padding:10px 0;border-bottom:2px solid transparent;color:var(--muted)}
+.ck .ck-tabs button[aria-pressed=true]{border-color:var(--ink);color:var(--ink);font-weight:600;text-decoration:none}
+.ck .ck-tabs .ck-reset{margin-left:auto;font-size:13px}
+.ck-search select,.ck-wall-dates input{min-width:0;border:1px solid var(--edge);background:var(--field);color:var(--ink);font-size:13px}
+.ck-search select{height:46px;border-radius:23px;padding:0 14px;text-overflow:ellipsis;cursor:pointer}
+.ck-search select[data-ck-wall=journal]{width:clamp(155px,18vw,235px)}
+.ck-wall-dates,.ck-wall-meta,.ck-wall-batch{font-size:13px;line-height:1.5;color:var(--soft)}
+.ck-wall-dates{gap:12px;flex-wrap:wrap;margin-top:12px}
+.ck-wall-dates label{gap:8px}
+.ck-wall-dates input{height:34px;width:142px;border-radius:10px;padding:0 9px}
+.ck-wall-meta{justify-content:space-between;gap:10px;padding:14px 0 12px;color:var(--muted)}
+.ck .ck-wall-meta button,.ck .ck-wall-dates button{min-height:32px;flex:none}
+.ck-wall-batch{padding-top:14px;border-top:1px solid var(--line)}
+.ck-square .open-cover{cursor:pointer}
+.ck-square .campus-byline{min-height:22px;font-size:12px;font-weight:550;color:var(--soft)}
+.ck-journal{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ck-square time{font-weight:400;flex:none;color:var(--muted);font-variant-numeric:tabular-nums}
+.ck-square .mini-tools{gap:6px;padding-top:10px}
+.ck .ck-square .pick-box{display:grid}
+.ck .ck-square .pick-box[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--opp)}
+.ck .ck-square .flat-btn{font-size:12px}
+.ck .ck-meta .flex-spacer{display:none}
+.ck .ck-meta button{min-height:30px}
+.ck #ckWallList{scroll-margin-top:8px}
+@media(min-width:1630px){.ck-inner{max-width:1410px}}
+@media(max-width:880px){
+  .ck-tabs{margin-top:8px}
+  .ck-search{margin-top:14px;gap:9px}
+  .ck-wall-meta{padding:8px 0}
+  .ck-wall-batch .flex-spacer{display:none}
+}
+@media(max-width:680px){
+  .ck-query{flex:1 1 100%}
+  .ck-search select{height:38px;padding:0 10px}
+  .ck-search select[data-ck-wall=journal]{flex:1}
+  .ck-wall-dates{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) auto;margin-top:9px;gap:8px}
+  .ck-wall-dates label{min-width:0;gap:5px;font-size:12px;white-space:nowrap}
+  .ck-wall-dates input{flex:1;width:0;min-width:0;max-width:145px;padding:0 5px;font-size:12px}
+  .ck-wall-dates input::-webkit-date-and-time-value{text-align:left;min-height:1.4em}
+  .ck-wall-meta,.ck .ck-wall-meta button{font-size:12px}
+  .ck .ck-square .flat-btn{min-height:34px}
+  .ck .ck-square .btn.mini{height:32px}
+}
+@media(max-width:410px){
+  .ck{padding-inline:12px}
+  .ck .ck-square .cn-card{gap:10px;padding:10px}
+  .ck .ck-square .open-cover{width:clamp(66px,21vw,85px)}
+  .ck .ck-square .mini-tools{gap:3px}
+  .ck .ck-square .btn.mini{padding:0 8px}
+  .ck-wall-dates{grid-template-columns:1fr 1fr auto}
+  .ck-wall-dates label{flex-direction:column;align-items:flex-start;gap:2px}
+  .ck-wall-dates input{flex:none;width:100%;max-width:none}
+  .ck .ck-wall-dates button{align-self:flex-end}
+}
+@media(max-width:355px){
+  .ck .ck-square .flat-btn svg{display:none}
+  .ck .ck-tabs{gap:12px}
+}
