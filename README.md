@@ -4,7 +4,7 @@
 
 **找论文，核对原表，把每条疑问标到具体位置。**
 
-[看 10 张高清实拍](docs/GALLERY.md) · [下载六页示例 PPT](docs/PaperLens-demo.pptx) · [开发日志](docs/DEVELOPMENT.md) · [部署手册](docs/DEPLOY.md) · [非商业许可](LICENSE)
+[高清图解](docs/GALLERY.md) · [离线图册 PDF](docs/PaperLens-guide.pdf) · [六页示例 PPT](docs/PaperLens-demo.pptx) · [开发日志](docs/DEVELOPMENT.md) · [部署手册](docs/DEPLOY.md) · [非商业许可](LICENSE)
 
 </div>
 
