@@ -3909,6 +3909,104 @@
       "is_retracted": false
     },
     {
+      "id": "https://openalex.org/W7254191572",
+      "doi": "https://doi.org/10.3389/fsufs.2026.2053286",
+      "title": "How does high-quality AI technological innovation affect food system resilience? Evidence from China",
+      "publication_date": "2026-12-24",
+      "publication_date_precision": "day",
+      "type": "article",
+      "primary_topic": {
+        "field": {
+          "id": "https://openalex.org/fields/20",
+          "display_name": "Economics, Econometrics and Finance"
+        }
+      },
+      "primary_location": {
+        "is_oa": true,
+        "pdf_url": "https://www.frontiersin.org/journals/sustainable-food-systems/articles/10.3389/fsufs.2026.2053286/pdf",
+        "version": "publishedVersion",
+        "license": "cc-by",
+        "source": {
+          "id": "https://openalex.org/S4210212157",
+          "display_name": "Frontiers in Sustainable Food Systems",
+          "type": "journal"
+        }
+      },
+      "best_oa_location": {
+        "is_oa": true,
+        "pdf_url": "https://www.frontiersin.org/journals/sustainable-food-systems/articles/10.3389/fsufs.2026.2053286/pdf",
+        "version": "publishedVersion",
+        "license": "cc-by",
+        "source": {
+          "id": "https://openalex.org/S4210212157",
+          "display_name": "Frontiers in Sustainable Food Systems",
+          "type": "journal"
+        }
+      },
+      "authorships": [
+        {
+          "author": {
+            "display_name": "Ying Bai"
+          },
+          "institutions": [
+            {
+              "id": "https://openalex.org/I158842170",
+              "display_name": "Chongqing University",
+              "country_code": "CN",
+              "type": "education"
+            }
+          ]
+        },
+        {
+          "author": {
+            "display_name": "Aili Zhang"
+          },
+          "institutions": [
+            {
+              "id": "https://openalex.org/I59483232",
+              "display_name": "Shandong University of Finance and Economics",
+              "country_code": "CN",
+              "type": "education"
+            }
+          ]
+        },
+        {
+          "author": {
+            "display_name": "Xinyue Wang"
+          },
+          "institutions": [
+            {
+              "id": "https://openalex.org/I143923087",
+              "display_name": "Sultan Idris Education University",
+              "country_code": "MY",
+              "type": "education"
+            }
+          ]
+        },
+        {
+          "author": {
+            "display_name": "Yuang Guo"
+          },
+          "institutions": [
+            {
+              "id": "https://openalex.org/I4405282419",
+              "display_name": "Chongqing College of Mobile Communication",
+              "country_code": "CN",
+              "type": "education"
+            }
+          ]
+        }
+      ],
+      "ids": {},
+      "open_access": {
+        "is_oa": true,
+        "oa_status": "gold",
+        "oa_url": "https://www.frontiersin.org/journals/sustainable-food-systems/articles/10.3389/fsufs.2026.2053286/pdf"
+      },
+      "cited_by_count": 0,
+      "is_retracted": false
+    },
+    {
       "id": "https://openalex.org/W7254264126",
       "doi": "https://doi.org/10.3389/fnagi.2026.2033218",
       "title": "Association between the neutrophil-to-high-density lipoprotein cholesterol ratio and cognitive impairment: the mediating role of total cerebral small vessel disease burden",
@@ -5477,6 +5575,169 @@
         "is_oa": true,
         "oa_status": "gold",
         "oa_url": "https://www.mdpi.com/1424-8220/27/1/81/pdf"
+      },
+      "cited_by_count": 0,
+      "is_retracted": false
+    },
+    {
+      "id": "https://openalex.org/W7254272862",
+      "doi": "https://doi.org/10.3390/data0004702790",
+      "title": "Dual-Granularity Misinformation Detection with Denoised Document Evidence",
+      "publication_date": "2026-12-24",
+      "publication_date_precision": "day",
+      "type": "article",
+      "primary_topic": {
+        "field": {
+          "id": "https://openalex.org/fields/33",
+          "display_name": "Social Sciences"
+        }
+      },
+      "primary_location": {
+        "is_oa": true,
+        "pdf_url": "https://www.mdpi.com/2306-5729/12/1/6/pdf",
+        "version": "publishedVersion",
+        "license": "cc-by",
+        "source": {
+          "id": "https://openalex.org/S4210226510",
+          "display_name": "Data",
+          "type": "journal"
+        }
+      },
+      "best_oa_location": {
+        "is_oa": true,
+        "pdf_url": "https://www.mdpi.com/2306-5729/12/1/6/pdf",
+        "version": "publishedVersion",
+        "license": "cc-by",
+        "source": {
+          "id": "https://openalex.org/S4210226510",
+          "display_name": "Data",
+          "type": "journal"
+        }
+      },
+      "authorships": [
+        {
+          "author": {
+            "display_name": "Luyao Hu"
+          },
+          "institutions": [
+            {
+              "id": "https://openalex.org/I4387156274",
+              "display_name": "PetroChina Southwest Oil and Gas Field Company (China)",
+              "country_code": "CN",
+              "type": "company"
+            }
+          ]
+        },
+        {
+          "author": {
+            "display_name": "Chang Su"
+          },
+          "institutions": [
+            {
+              "id": "https://openalex.org/I4387156274",
+              "display_name": "PetroChina Southwest Oil and Gas Field Company (China)",
+              "country_code": "CN",
+              "type": "company"
+            }
+          ]
+        },
+        {
+          "author": {
+            "display_name": "Shasha Dong"
+          },
+          "institutions": [
+            {
+              "id": "https://openalex.org/I4387156274",
+              "display_name": "PetroChina Southwest Oil and Gas Field Company (China)",
+              "country_code": "CN",
+              "type": "company"
+            }
+          ]
+        },
+        {
+          "author": {
+            "display_name": "Wei Zhang"
+          },
+          "institutions": [
+            {
+              "id": "https://openalex.org/I4387156274",
+              "display_name": "PetroChina Southwest Oil and Gas Field Company (China)",
+              "country_code": "CN",
+              "type": "company"
+            }
+          ]
+        },
+        {
+          "author": {
+            "display_name": "冉丰华"
+          },
+          "institutions": [
+            {
+              "id": "https://openalex.org/I4387156274",
+              "display_name": "PetroChina Southwest Oil and Gas Field Company (China)",
+              "country_code": "CN",
+              "type": "company"
+            }
+          ]
+        },
+        {
+          "author": {
+            "display_name": "Bing Liang"
+          },
+          "institutions": [
+            {
+              "id": "https://openalex.org/I4387156274",
+              "display_name": "PetroChina Southwest Oil and Gas Field Company (China)",
+              "country_code": "CN",
+              "type": "company"
+            }
+          ]
+        },
+        {
+          "author": {
+            "display_name": "Bi'an Du"
+          },
+          "institutions": [
+            {
+              "id": "https://openalex.org/I4387156274",
+              "display_name": "PetroChina Southwest Oil and Gas Field Company (China)",
+              "country_code": "CN",
+              "type": "company"
+            }
+          ]
+        },
+        {
+          "author": {
+            "display_name": "Zhengyi Yang"
+          },
+          "institutions": [
+            {
+              "id": "https://openalex.org/I158842170",
+              "display_name": "Chongqing University",
+              "country_code": "CN",
+              "type": "education"
+            }
+          ]
+        },
+        {
+          "author": {
+            "display_name": "Feng Jiang"
+          },
+          "institutions": [
+            {
+              "id": "https://openalex.org/I158842170",
+              "display_name": "Chongqing University",
+              "country_code": "CN",
+              "type": "education"
+            }
+          ]
+        }
+      ],
+      "ids": {},
+      "open_access": {
+        "is_oa": true,
+        "oa_status": "gold",
+        "oa_url": "https://www.mdpi.com/2306-5729/12/1/6/pdf"
       },
       "cited_by_count": 0,
       "is_retracted": false

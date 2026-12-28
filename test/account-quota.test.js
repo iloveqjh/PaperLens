@@ -57,7 +57,7 @@ test('每秒使用现有倒计时，仅更新间隔进度和文案，不动每�
   const label=elements['#accountQuotaWait']={};
   const bar=elements['#accountQuotaTimer']={value:0};
   tick(0);
-  assert.match(panel.innerHTML,/每 5 分钟可提交一批/);
+  assert.match(panel.innerHTML,/每 5 分钟可提交一篇/);
   tick(91);
   assert.equal(bar.value,91);
   assert.equal(label.textContent,'3:29 后可提交');

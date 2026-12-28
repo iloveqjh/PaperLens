@@ -1,78 +1,91 @@
-/* A compact composer below the plaza, and the expanded review workspace. */
-.rc-clipboard{position:fixed;left:-200vw;top:0}
-.rc-dock{flex:none;width:min(100%,940px);align-self:center;padding:9px 23px 16px}
-.rc-compose{background:var(--field);border:1px solid var(--edge);box-shadow:0 3px 14px #00000009;transition:border-color .16s}
-.rc-compose:focus-within{border-color:var(--muted)}
-.rc-compose textarea{box-sizing:border-box;display:block;resize:none;field-sizing:content;color:var(--ink);background:none;border:0;border-radius:0;outline:0;min-width:0;flex:1;padding:0;font:inherit;line-height:1.55;overflow-wrap:anywhere}
-.rc-compose textarea::placeholder{color:var(--muted);opacity:1}
-.rc-dock button,.rc-page button{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-weight:500;white-space:nowrap;flex:none}
-.rc-round{width:36px;height:36px;color:var(--soft);border-radius:50%}
-.rc-round:hover,.rc-mode:hover,.rc-portal:hover,.rc-presets button:hover{background:var(--hover);color:var(--ink)}
-.rc-send{background:var(--accent);color:var(--opp)}
-.rc-send:hover{background:var(--accent);color:var(--opp);opacity:.8}
-.rc-bar{display:flex;align-items:center;gap:4px;border-radius:26px;padding:7px 8px}
-.rc-bar textarea{margin:0 7px;max-height:4.65em}
-.rc-portal{color:var(--ink);border-radius:18px;height:36px;padding:0 11px;background:var(--tile);font-size:13px}
-.rc-portal b{display:grid;place-items:center;min-width:18px;height:18px;border-radius:10px;padding:0 4px;font-size:11px;color:var(--opp);background:var(--accent)}
+/* Single-paper workflow. Keep contrast and type consistent with the rest of the site. */
+.pdf-intro,.pdf-heading,.pdf-head,.pdf-picked,.desk-api,.desk-choice button,.code-copy,.pdf-link,.pub-contacts a{display:flex;align-items:center;gap:8px}
+.pdf-intro,.pdf-head,.pdf-heading,.desk-api{justify-content:space-between}
+.pdf-intro{padding:12px 0 15px;gap:12px;border-bottom:1px solid var(--edge);margin-bottom:14px}
+.pdf-intro b,.pdf-intro span{display:block}.pdf-intro b{font-size:15px}
+.pdf-intro span{color:var(--muted);font-size:13px;margin-top:3px}
+.pdf-intro button{flex:none}
+.pdf-work{width:min(670px,100%);padding:clamp(20px,5vh,52px) 22px 80px;margin:auto}
+.pdf-heading{margin-bottom:22px}
+.pdf-heading h1{font-size:clamp(25px,3.3vw,31px);font-weight:630;margin:0;letter-spacing:-.035em}
+.pdf-form{background:var(--bg);padding:0}
+.pdf-drop{border:1px dashed var(--muted);border-radius:18px;background:var(--field);transition:border-color .2s,background .2s}
+.pdf-drop:hover,.pdf-drop.drag{border-color:var(--ink);background:var(--tile)}
+#choosePdf{width:100%;padding:27px 10px;display:grid;gap:7px;place-items:center}
+#choosePdf b{font-size:16px}#choosePdf span,.pdf-picked small,#focusLen,.pdf-head span,.desk-hint,.desk-quota{font-weight:400;font-size:13px;color:var(--muted)}
+.pdf-picked{padding:22px 20px;gap:14px}.pdf-picked div{flex:1;min-width:0}.pdf-picked b{display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.pdf-head{font-size:14px;margin:19px 0 8px;font-weight:600}
+.pdf-head label span{margin-left:4px}.pdf-head .flat-btn{font-weight:400;font-size:13px}
+.desk-input{border:1px solid var(--edge);display:block;width:100%;padding:12px 15px;background:var(--field);border-radius:12px;outline:none;transition:border-color .2s;font-size:15px}
+.desk-input:focus{border-color:var(--soft)}
+#paperCode{font-family:ui-monospace,Consolas,monospace;font-size:16px;letter-spacing:.04em;text-transform:uppercase}
+#paperMatch:not(:empty){margin-top:7px;line-height:1.6;color:var(--soft);font-size:13px;overflow-wrap:anywhere}
+#paperMatch svg{display:inline-block;vertical-align:middle}
+.desk-choice{border:1px solid var(--edge);border-radius:13px;background:var(--field);display:grid;grid-template-columns:1fr 1fr;padding:4px;gap:4px}
+.desk-choice button{justify-content:center;min-height:41px;border-radius:10px;color:var(--soft);transition:background .15s}
+.desk-choice button[aria-pressed=true]{background:var(--accent);color:var(--opp);font-weight:600}
+.desk-quota,.desk-api{margin:10px 0;line-height:1.65;overflow-wrap:anywhere}
+.desk-api{font-size:13px;min-height:30px;text-decoration:underline;text-underline-offset:4px;text-align:left}
+.desk-quota span{display:block}.desk-quota span:first-child{color:var(--soft)}
+.desk-options{margin:15px 0 10px;color:var(--soft);border-top:1px solid var(--edge);font-size:13px}
+.desk-options summary{cursor:pointer;padding:12px 0 4px;width:fit-content}
+.desk-options label,.desk-policy{display:flex;gap:9px;margin-top:9px;align-items:flex-start;cursor:pointer}
+.desk-policy{font-size:13px;color:var(--soft);line-height:1.65;margin-bottom:16px}
+.desk-options input,.desk-policy input{margin:3px 0 0;width:16px;height:16px;flex:none;accent-color:var(--ink)}
+#deskError{margin:12px 0;line-height:1.65;color:#ff9483}
+[data-theme=light] #deskError{color:#a12517}
+#deskRun{width:100%;height:49px;justify-content:center;border-radius:14px;font-size:16px}
+.desk-help{padding:0 0 0 23px;line-height:1.75;color:var(--soft)}
+.desk-help li{padding:5px 0 6px 4px}.desk-help b{color:var(--ink)}
+.pub-facts{display:grid;gap:5px;line-height:1.6;margin:9px 0;color:var(--soft);font-size:13px;min-width:0;overflow-wrap:anywhere}
+.pub-facts>div{display:grid;gap:6px;grid-template-columns:4.4em minmax(0,1fr)}
+.pub-facts>div>span:first-child{color:var(--muted)}
+.pub-facts:not(.expanded) .pub-authors{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.code-copy{font-size:14px;font-family:Consolas,ui-monospace,monospace;letter-spacing:.01em;width:fit-content;max-width:100%;color:var(--ink);text-align:left}
+.pdf-link,.pub-contacts a,.pub-contacts button{display:inline-flex;text-decoration:none;align-items:center;color:var(--soft);gap:2px;font-size:13px}
+.pub-contacts a:hover,.pdf-link:hover,.lookup:hover,.code-copy:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.cn-card .mini-tools{flex-wrap:wrap;gap:8px;row-gap:9px;margin-top:auto;padding-top:11px}
+.cn-card .mini-tools .btn,.cn-card .mini-tools .pdf-link,.pub-contacts button{white-space:nowrap}
+.cn-card .mini-tools .btn{flex:none}
+.ck .ck-square{margin-top:16px}
+.ck .ck-inner{padding-bottom:75px}
+.ck-search .ck-query{flex:1;min-width:190px}
+.ck-sub time{font-size:12px}
+.ck .pdf-intro{margin-top:5px}
+.ck .cn-card{width:auto}
+@media(max-width:760px){
+  .pdf-work{padding:18px 15px 86px}
+  .pdf-heading{margin-bottom:16px}
+  .desk-input{font-size:16px}
+  .pdf-intro span{font-size:12px}
+  .pdf-intro b{font-size:14px}
+  .pub-facts{font-size:12px}
+  .pdf-intro{gap:8px}
+  .code-copy{font-size:13px}
+  .pdf-picked{gap:9px;padding:14px 10px}
+  .mini-tools .copy-link{display:none}
+  .cn-card .mini-tools .flat-btn{padding:0;font-size:12px}
+  .cn-card .mini-tools .btn{padding:6px 10px}
+  .cn-card .mini-tools .btn svg{display:none}
+}
+@media(max-width:540px){
+  .cn-shelf .cn-card .open-cover{display:none}
+  .cn-shelf .cn-card{padding:14px}
+  .pdf-head label,.pdf-head b{font-size:14px}
+  .desk-choice button{font-size:13px}
+  .pdf-link{font-size:12px}
+}
 
-.rc-page{padding:0 24px 16px}
-.rc-wrap{display:flex;flex-direction:column;max-width:770px;min-height:100%;margin:auto}
-.rc-heading,.rc-material-head,.rc-tools{display:flex;align-items:center;justify-content:space-between;gap:6px}
-.rc-heading{min-height:58px}
-.rc-work{margin:auto 0;min-width:0;padding-bottom:5vh}
-.rc-intro{text-align:center;margin:0 0 25px}
-.rc-intro .mark{margin:auto}
-.rc-intro h1{font-size:clamp(24px,3vw,32px);line-height:1.33;font-weight:600;letter-spacing:-.04em;margin:15px 0 0}
-.rc-link{font-size:13px;color:var(--muted);min-height:34px}
-.rc-link:hover{color:var(--ink)}
-.rc-materials{padding:0;margin:4px 0 12px;list-style:none;max-height:clamp(130px,31vh,338px);overflow:auto;border:1px solid var(--edge);border-radius:16px}
-.rc-materials li{display:flex;align-items:center;gap:12px;padding:13px 11px 13px 17px;color:var(--soft)}
-.rc-materials li + li{border-top:1px solid var(--edge)}
-.rc-materials li>div{flex:1;min-width:0}
-.rc-materials strong{font-weight:500;color:var(--ink);display:-webkit-box;overflow:hidden;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
-.rc-page small{font-size:12px;display:block;color:var(--muted);white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-.rc-materials small{margin-top:3px}
-.rc-notice{color:var(--soft);margin:0 3px 10px;font-size:13px}
-.rc-notice[role="alert"]{border-left:2px solid var(--ink);padding-left:9px;color:var(--ink)}
-.rc-box{border-radius:24px;padding:16px 13px 11px}
-.rc-box textarea{width:100%;min-height:3.1em;max-height:clamp(78px,22vh,210px);padding:0 5px;font-size:16px}
-.rc-tools{margin-top:10px}
-.rc-mode{color:var(--soft);font-size:13px;height:34px;border-radius:18px;padding:0 11px;border:1px solid var(--edge)}
-.rc-shortcut,.rc-foot{font-size:12px;color:var(--muted)}
-.rc-shortcut{margin-right:8px}
-.rc-presets{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin:17px 0 12px}
-.rc-presets button{border-radius:20px;padding:8px 13px;border:1px solid var(--edge);color:var(--soft);font-size:13px}
-.rc-foot{text-align:center;margin:0}
-.rc-recent{font-size:15px;line-height:1.7;overflow-wrap:anywhere;margin:15px 0 24px}
-.rc-question{width:fit-content;margin-left:auto;max-width:88%;background:var(--tile);border-radius:18px;padding:11px 17px;white-space:pre-wrap}
-.rc-question small{margin-bottom:4px}
-.rc-answer{display:flex;align-items:flex-start;gap:12px;margin-top:21px}
-.rc-answer p{margin:0;white-space:pre-wrap}
-.rc-answer .rc-link{color:var(--ink);text-decoration:underline;text-underline-offset:4px}
-@media(max-width:700px){
-  .rc-page{padding:0 14px 12px}
-  .rc-heading{min-height:44px}
-  .rc-work{padding:8px 0 12px}
-  .rc-dock{padding:6px 10px 9px}
-  .rc-bar{gap:1px;padding:6px}
-  .rc-bar textarea{font-size:16px}
-  .rc-bar textarea::placeholder{font-size:13px}
-  .rc-portal{padding:0 9px;font-size:12px}
-  .rc-shortcut{display:none}
-  .rc-presets{gap:5px;margin:14px 0}
-  .rc-presets button{font-size:12px;padding:8px 10px;gap:4px}
-  .rc-materials li{gap:8px;padding:11px}
-  .rc-box{padding:13px 9px 8px}
-  .rc-intro h1{margin-top:11px}
-  .rc-answer{gap:8px}
+@media(max-width:600px){
+ .pdf-work{padding-top:9px}.pdf-heading{margin-bottom:10px}.pdf-heading h1{font-size:23px}
+ .pdf-head{margin:11px 0 5px}.pdf-picked{padding:11px}.desk-input{padding:10px 12px}
+ .desk-policy{line-height:1.52;font-size:12px;margin-bottom:11px}
+ .desk-quota{font-size:12px;line-height:1.55;margin:8px 0}
+ .desk-options{margin:9px 0 8px}.desk-options summary{padding:8px 0 3px}
+ .desk-choice button{min-height:36px}#deskRun{height:44px}
 }
-@media(max-width:385px){
-  .rc-portal span{display:none}
-  .rc-presets button{padding:8px 7px}
-  .rc-presets button svg{display:none}
-}
-@media(max-height:490px){
-  .rc-intro{display:none}
-  .rc-work{padding:0}
-  .rc-foot{margin-bottom:8px}
-}
+
+.audit-list>div{max-height:min(52vh,540px);overflow:auto;overscroll-behavior:contain}
+.audit-list section{padding:10px 3px;border-bottom:1px solid var(--edge);white-space:pre-line}
+.audit-list section b{font-weight:550}.audit-list section.diff{border-left:3px solid currentColor;padding-left:12px}
+.audit-list section div{color:var(--muted);margin-top:3px}

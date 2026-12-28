@@ -1,305 +1,193 @@
 'use strict';
-
-// The dock and workspace share one in-memory draft. Only openReview may start a task.
-const ReviewChat = (() => {
-  const presets = [
-    ['grid', '复算表格', '复算表格里的合计、百分比及分母，列出原值、算式和可能的舍入差异。'],
-    ['pic', '对照图像', '核对图注、组别和面板标识，检查是否有异常重复，并说明可排除的正常情形。'],
-    ['sigma', '核对统计', '检查样本量、统计量和 P 值是否一致，注明方法假设及原文位置。']
-  ];
-  const accept = '.pdf,.txt,.md,.markdown,.xlsx,.xlsm,.csv,.tsv,.jpg,.jpeg,.png,.webp';
-  let items = [], draft = '', last = null, reviewed = false, message = '';
-
-  function reset() {
-    items = []; draft = ''; last = null; reviewed = false; message = '';
+// One selected PDF stays in memory until a successful result or an account change.
+const ReviewChat=(()=>{
+  const notice='review-2026-12-v1';
+  const empty=()=>({code:'',paper:null,file:null,focus:'',consent:false,auto:false,web:false,vision:true,save:true});
+  function visualSettings(){
+    if(!d.vision||!personalKey?.apiBase||!personalKey.protocol)return {};
+    const {apiBase,model,protocol}=personalKey;
+    return {personalVision:true,pageConsent:'personal-pages-v1',personalTarget:{apiBase,model,protocol}};
   }
-
-  function httpUrl(text) {
-    try {
-      const url = new URL(text);
-      if (/^https?:$/.test(url.protocol) && !url.username && !url.password) return url;
-    } catch (_) {}
-    return null;
-  }
-
-  async function copyUrl(value) {
-    const url = httpUrl(value);
-    if (!url) { toast('这篇论文没有可复制的公开链接'); return false; }
-    try {
-      await navigator.clipboard.writeText(url.href);
-    } catch (_) {
-      const field = document.createElement('textarea'), prev = document.activeElement;
-      field.className = 'rc-clipboard';
-      field.readOnly = true;
-      field.value = url.href;
-      document.body.append(field);
-      let ok = false;
-      try {
-        field.focus(); field.select(); field.setSelectionRange(0, field.value.length);
-        ok = document.execCommand('copy');
-      } catch (_) {}
-      finally { field.remove(); prev?.focus({ preventScroll: true }); }
-      if (!ok) { window.prompt('浏览器无法自动复制，请手动复制论文链接', url.href); return false; }
-    }
-    toast('已复制论文链接');
-    return true;
-  }
-
-  function clean(value) {
-    let v = String(value || '').trim().replace(/[.;，。；]+$/, '');
-    if (v.endsWith(')') && v.split(')').length > v.split('(').length) v = v.slice(0, -1);
-    return v;
-  }
-
-  function identifier(value) {
-    const v = clean(value).replace(/^doi\s*[:：]\s*/i, '').replace(/^PMID\s*[:：]?\s*/i, 'PMID:');
-    if (/^(?:W\d{3,14}|PMC\d{1,12}|PMID:\d{1,12})$/i.test(v)) return v.toUpperCase();
-    if (/^10\.\d{4,9}\/[-._a-z0-9:;()+/]+$/i.test(v)) return v.toLowerCase();
-    if (!/^https?:\/\//i.test(v)) return '';
-    const u = httpUrl(v);
-    if (!u) return '';
-    const host = u.hostname.replace(/^www\./, '');
-    let path;
-    try { path = decodeURIComponent(u.pathname).replace(/^\/|\/$/g, ''); }
-    catch (_) { return ''; }
-    if (host === 'openalex.org' && /^(?:works\/)?W\d{3,14}$/i.test(path)) return path.split('/').pop().toUpperCase();
-    if (host === 'pubmed.ncbi.nlm.nih.gov' && /^\d{1,12}$/.test(path)) return 'PMID:' + path;
-    if (host === 'europepmc.org' && /^article\/med\/\d{1,12}$/i.test(path)) return 'PMID:' + path.split('/').pop();
-    if (['ncbi.nlm.nih.gov','pmc.ncbi.nlm.nih.gov','europepmc.org'].includes(host)) return /\bPMC\d{1,12}\b/i.exec(path)?.[0].toUpperCase() || '';
-    if (host === 'nature.com' && /^articles\/[-.a-z0-9_]+$/i.test(path)) return '10.1038/' + path.slice(9).replace(/\.pdf$/i, '').toLowerCase();
-    const doi = /(?:^|\/)(10\.\d{4,9}\/[-._a-z0-9:;()+/]+)$/i.exec(path);
-    return doi ? clean(doi[1]).toLowerCase() : '';
-  }
-
-  function paperEntry(paper) {
-    const p = typeof paper === 'string' ? { ref: paper } : paper;
-    const aliases = [p.ref, p.doi, p.pmc, p.pmid && 'PMID:' + String(p.pmid).replace(/^PMID:\s*/i,''), p.oaId, p.openalex, p.id, p.url]
-      .map(identifier).filter(Boolean);
-    const ref = aliases[0] || '', title = String(p.title || ref).trim();
-    if (!title) throw Error('无法识别论文，请提供 DOI、论文编号或 PDF。');
-    return { title, ref, aliases, paper: { ...p, ref, title } };
-  }
-
-  function fromText(text) {
-    if (/\b(?:sk-[\w-]{12,}|Bearer\s+[\w.-]{12,})/i.test(text)) throw Error('请先移除密钥。个人 API Key 只能在复核设置中填写。');
-    const entries = [];
-    // Consume entire links so query strings and tracking parameters never enter the question.
-    const tokens = /https?:\/\/[^\s<>"“”，。；！？、（）【】]+|(?:doi\s*[:：]\s*)?10\.\d{4,9}\/[-._a-z0-9:;()+/]+|\b(?:PMC\d{1,12}|PMID\s*[:：]?\s*\d{1,12}|W\d{3,14})\b/gi;
-    const focus = text.replace(/[,;](?=(?:10\.|https?:|PMID:|PMC\d|W\d))/gi,' ')
-      .replace(tokens, value => {
-        const link = clean(value), id = identifier(link);
-        const matches = p => p.url === link || (id && (p.ref === id || p.doi === id || p.pmc === id || 'PMID:'+p.pmid === id));
-        const known = (/^https?:/i.test(link) && CNKI.byUrl(link)) ||
-          S.listing?.items?.find(matches) || S.saved?.find(matches);
-        const entry = paperEntry(known || id);
-        entries.push(entry);
-        return ' ';
-      }).replace(/^[\s,，。；;、:：]+|[\s,，；;、:：]+$/g,'').replace(/[ \t]{2,}/g,' ').trim();
-    return { entries, focus };
-  }
-
-  function merge(incoming) {
-    const next = reviewed && incoming.length ? [] : items.slice();
-    for (const row of incoming) {
-      if (next.length && !!row.ref !== !!next[0].ref) throw Error('在线论文与本地文件或题录需分开复核。请先提交当前材料，或移除后重试。');
-      if (next.length && !!row.file !== !!next[0].file) throw Error('请将文件与题录分开复核。点击「清空材料」后再添加。');
-      if (next.some(it => row.ref ? it.aliases.some(id => row.aliases.includes(id))
-        : row.file ? it.path === row.path && it.file?.size === row.file.size && it.file.lastModified === row.file.lastModified
-        : it.paper && it.title === row.title && it.paper.year === row.paper.year)) continue;
-      next.push(row);
-    }
-    if (next.length > (next[0]?.ref ? 50 : 100)) throw Error('请分批添加，每次最多 50 篇在线论文或 100 个文件。');
-    if (next.reduce((sum,it) => sum + (it.file?.size || 0),0) > 25*1024*1024) throw Error('文件合计超过 25 MB，请分批添加。');
-    items = next;
-    if (incoming.length) reviewed = false;
-    message = '';
-  }
-
-  function show(focus = false) {
+  let d=empty(),timer,revision=0,preparing=false;
+  function reset(){clearTimeout(timer);revision++;d=empty();preparing=false;}
+  function open(p){
+    if(p&&!p.code)return toast('这条旧收藏没有地址码，请在广场按题名重新检索。');
+    if(p&&d.paper?.code!==p.code){reset();d.code=p.code;d.paper=p;}
     setPage('chat');
-    if (focus) document.getElementById('reviewChatInput')?.focus({preventScroll:true});
   }
-
-  function warn(error) {
-    message = error.message;
-    show(true);
-  }
-
-  async function open(paper) {
-    if (S.busy) return false;
-    try {
-      if (paper) merge((Array.isArray(paper) ? paper : [paper]).map(paperEntry));
-      show(true);
-      return true;
-    } catch (error) { warn(error); return false; }
-  }
-
-  function attach(list) {
-    if (S.busy || !list?.length) return;
-    try {
-      const files = Array.from(list, item => {
-        const file = item.file || item, name = file.name, path = item.path || file.webkitRelativePath || name;
-        return { file, name, path, title: name };
-      });
-      if (previewCount(files).other) throw Error('请选择 PDF、文本、Excel、CSV 或图片。文件夹最多支持两层。');
-      merge(files);
-      show(true);
-    } catch (error) { warn(error); }
-  }
-
-  function localFile(item, i) {
-    if (item.file) return { file:item.file, name:item.name, path:item.path };
-    const p = item.paper, authors = Array.isArray(p.authors) ? p.authors.join('、') : p.authors;
-    const text = CNKI.toText({ ...p, authors });
-    const name = '仅题录-' + (i+1) + '.txt';
-    return { file:new File([text],name,{type:'text/plain;charset=utf-8'}), name, path:name };
-  }
-
-  function send() {
-    if (S.busy || S.dialog) return;
-    try {
-      const {entries, focus} = fromText(draft);
-      if ([...focus].length > 500) throw Error('复核问题最多 500 字，请缩短后重试。');
-      merge(entries);
-      draft = focus;
-      if (!items.length) throw Error('请粘贴论文链接或 DOI，也可以从广场选择论文，或上传文件。');
-      const online = !!items[0].ref;
-      const files = online ? null : items.map(localFile);
-      const n = online ? items.length : previewCount(files).count;
-      const label = items.length === 1 ? (items[0].paper && !online ? '仅题录 · ' : '') + items[0].title
-        : online ? '已选 ' + n + ' 篇论文' : items.length + ' 份材料，按 ' + n + ' 组复核';
-      show();
-      openReview({
-        n, label, fromChat:true, metadataOnly:items.some(i => i.paper && !i.ref),
-        ...(focus ? { reviewFocus:focus } : {}),
-        ...(online ? {refs:items.map(i => i.ref), context:items.map(i => i.paper)} : {local:true, files})
-      });
-    } catch (error) { warn(error); }
-  }
-
-  function completed(result) {
-    last = {
-      id:S.reportId, question:S.pending?.reviewFocus || draft || '全面复核',
-      label:S.pending?.label || items[0]?.title || '论文复核',
-      summary:result.aiSummary || result.summary || '共发现 ' + (result.hits || 0) + ' 条待核实线索。',
-      error:!!result.aiError
-    };
-    draft = ''; reviewed = true; message = '';
-  }
-
-  function controls(compact) {
-    const metadata = items[0]?.paper && !items[0].ref;
-    const hint = metadata ? '粘贴更多题录链接，或直接发送' : items.length ? '想核对什么？也可以直接发送' : compact ? '粘贴论文链接或 DOI' : '粘贴论文链接或 DOI，可一次添加多篇。想优先核对哪些数据？';
-    const attach = `<input id="reviewChatFile" type="file" accept="${accept}" multiple hidden>
-      <button class="rc-round" data-rc="attach" aria-label="添加文件" title="添加 PDF、表格或图片">${icon('paperclip',19)}</button>`;
-    const submit = `<button class="rc-round rc-send" data-rc="send" aria-label="发送并确认复核方式" title="发送 · Enter">${icon('up',20,2.2)}</button>`;
-    const input = `<textarea id="reviewChatInput" rows="${compact ? 1 : 2}" maxlength="12000" spellcheck="false" autocomplete="off" aria-label="论文链接和复核问题" placeholder="${hint}">${esc(draft)}</textarea>`;
-    if (compact) return `<div class="rc-compose rc-bar">
-      <button class="rc-portal" data-rc="open" title="打开 AI 数据分析">${icon('star',18)}<span>AI 分析</span>${items.length ? `<b>${items.length}</b>` : ''}</button>
-      ${input}${attach}${submit}</div>`;
-    return `<div class="rc-compose rc-box">${input}
-      <div class="rc-tools">${attach}
-        ${metadata ? '<span class="rc-shortcut">仅规则</span>' : `<button data-action="open-settings" class="rc-mode" title="选择复核方式">${icon('cog',15)} ${esc(modes[S.mode])}</button>`}
-        <span class="flex-spacer"></span>
-        <span class="rc-shortcut">Shift + Enter 换行</span>${submit}
-      </div>
+  function guide(){
+    return `<div class="pdf-intro">
+      <div><b>先下载原文，再上传复核</b><span>在原文页获取 PDF，用本站地址码对应论文。</span></div>
+      <button class="btn outline mini" data-action="open-tutorial">使用说明 ${icon('right',14)}</button>
     </div>`;
   }
-
-  function dock() {
-    return `<aside class="rc-dock" aria-label="快速复核">${controls(true)}</aside>`;
+  function downloadLink(p){
+    const direct=p.oa&&p.pdfUrl&&/^https:\/\//i.test(p.pdfUrl);
+    return `<a class="pdf-link" href="${safeUrl(direct?p.pdfUrl:p.url)}" target="_blank" rel="noopener noreferrer">${direct?'打开 PDF':'原文下载'} ${icon('arrow',13)}</a>`;
   }
-
-  function material(item, index) {
-    const p = item.paper;
-    const info = p ? [p.journal,p.year,item.ref || '仅题录'].filter(Boolean).join(' · ') : (item.file.size / 1024 / 1024).toFixed(2) + ' MB';
-    return `<li>${icon(item.file ? 'paperclip' : 'doc',19)}
-      <div><strong>${esc(item.title)}</strong><small>${esc(info)}</small></div>
-      <button class="rc-round" data-rc="remove" data-index="${index}" aria-label="移除 ${esc(item.title)}" title="移除">${icon('x',17)}</button>
-    </li>`;
+  function emails(rows){
+    return rows.map(x=>`<span>${esc(x.name)} <a href="mailto:${esc(x.email)}">${esc(x.email)}</a></span>`).join('　');
   }
-
-  function recent() {
-    if (!last) return '';
-    return `<div class="rc-recent">
-      <div class="rc-question"><small>${esc(last.label)}</small>${esc(last.question)}</div>
-      <div class="rc-answer">${mark(26)}<div>
-        ${last.error ? '<strong>AI 未完成，以下为规则结果</strong>' : ''}<p>${esc(last.summary)}</p>
-        ${S.report && S.reportId === last.id ? `<button class="rc-link" data-action="current-report">查看报告 ${icon('right',15)}</button>` : ''}
-      </div></div>
+  function facts(p,full=false){
+    return `<div class="pub-facts${full?' expanded':''}">
+      <div><span>作者</span><span class="pub-authors" title="${esc(p.authors||'')}">${esc(p.authors||'题录未提供')}</span></div>
+      <div><span>联系方式</span><span class="pub-contacts">${p.contacts?.length?emails(p.contacts):(p.doi||p.source==='中国知网')&&p.code?`<button class="lookup" data-action="desk-contact" data-code="${esc(p.code)}">查公开邮箱</button> · `:'题录未提供 · '}<a target="_blank" rel="noopener noreferrer" href="${safeUrl(p.url)}">原文作者页 ${icon('arrow',12)}</a></span></div>
+      ${p.code?`<div><span>地址码</span><button class="code-copy" data-action="desk-copy" data-code="${esc(p.code)}" title="复制本站地址码">${esc(p.code)} ${icon('copy',13)}</button></div>`:'<div>旧收藏请在广场重新搜索题名以获取地址码。</div>'}
     </div>`;
   }
-
-  function page() {
-    const count = items.length, metadata = items.some(i => i.paper && !i.ref);
-    const home = !count && !last;
-    const status = message || (metadata ? '仅复核题录和已有摘要，使用规则检查，不消耗 AI 额度。要核对正文图表，请新建对话并上传 PDF。' :
-      (reviewed ? '再次发送会对以上材料发起新复核。' : ''));
-    return `<main class="page-scroll rc-page">
-      <div class="rc-wrap">
-        <div class="rc-heading">
-          <button class="rc-link" data-action="plaza">${icon('back',16)} 论文广场</button>
-          ${!home || draft ? `<button class="rc-link" data-rc="new">${icon('new',16)} 新对话</button>` : ''}
-        </div>
-        <section class="rc-work" aria-label="AI 数据分析">
-          ${home ? `<div class="rc-intro">${mark(43)}<h1>想核对哪篇论文？</h1></div>` : recent()}
-          ${count ? `<header class="rc-material-head"><strong>${items[0].ref ? '在线论文' : metadata ? '题录' : '本地文件'} · ${count}</strong>
-            <button data-rc="clear" class="rc-link">清空材料</button></header>
-            <ul class="rc-materials">${items.map(material).join('')}</ul>` : ''}
-          ${status ? `<div class="rc-notice" role="${message ? 'alert' : 'status'}">${esc(status)}</div>` : ''}
-          ${controls(false)}
-          <div class="rc-presets">${metadata ? '' : presets.map(([ico,label],i)=>`<button data-rc="preset" data-index="${i}">${icon(ico,15)} ${label}</button>`).join('')}
-          ${!count && message && draft.trim() && draft.length <= 260 && !/(https?:|sk-|bearer)/i.test(draft) ? `<button data-rc="search">${icon('search',15)} 去广场搜题名</button>` : ''}
-          </div>
-          ${metadata ? '' : `<p class="rc-foot">${S.mode === 'rules' ? '自定义问题需在发送后选择 AI 复核。' : '发送后可确认复核方式与用量。'}</p>`}
-        </section>
-      </div>
-    </main>`;
-  }
-
-  document.addEventListener('input', e => {
-    if (e.target.id === 'reviewChatInput') draft = e.target.value;
-  });
-  document.addEventListener('keydown', e => {
-    if (e.target.id !== 'reviewChatInput' || e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
-    e.preventDefault();
-    if (!e.repeat) send();
-  });
-  document.addEventListener('change', e => {
-    if (e.target.id !== 'reviewChatFile') return;
-    const list = Array.from(e.target.files);
-    e.target.value = '';
-    attach(list);
-  });
-  document.addEventListener('drop', e => {
-    if (!e.target.closest?.('.rc-compose') || !e.dataTransfer?.files?.length) return;
-    e.preventDefault(); e.stopPropagation();
-    if (!S.dialog) attach(e.dataTransfer.files);
-  });
-  document.addEventListener('click', e => {
-    const btn = e.target.closest?.('[data-rc]');
-    if (!btn || S.busy || S.dialog) return;
-    const index = Number(btn.dataset.index);
-    switch (btn.dataset.rc) {
-      case 'open': return open();
-      case 'send': return send();
-      case 'attach': return document.getElementById('reviewChatFile').click();
-      case 'new': reset(); break;
-      case 'clear': items = []; reviewed = false; break;
-      case 'remove': items.splice(index,1); reviewed = false; break;
-      case 'preset':
-        if (!draft.includes(presets[index][2])) draft = [draft.trim(),presets[index][2]].filter(Boolean).join('\n');
-        break;
-      case 'search': {
-        const query = draft.trim();
-        draft = ''; message = '';
-        return doSearch('start',{query});
-      }
-      default: return;
+  async function contact(button){
+    const parent=button.parentElement;
+    button.disabled=true;button.textContent='正在查询…';
+    try{
+      const rows=await api('contact',{code:button.dataset.code},AbortSignal.timeout(9800));
+      if(!button.isConnected)return;
+      const link=parent.querySelector('a');
+      parent.innerHTML=rows.length?emails(rows)+' · ':'公开索引未提供 · ';
+      if(link)parent.append(link);
+    }catch{
+      button.disabled=false;button.textContent='查询失败，重试';
     }
-    message = '';
-    show(true);
-  });
-
-  return { dock, page, open, copyUrl, attach, completed, reset };
+  }
+  function title(){
+    return d.paper?`<a target="_blank" rel="noopener noreferrer" href="${safeUrl(d.paper.url)}">${esc(d.paper.title)} ${icon('arrow',13)}</a>`:'';
+  }
+  function fileBox(){
+    return d.file?`<div class="pdf-picked">${icon('doc',26)}<div><b>${esc(d.file.name)}</b><small>${(d.file.size/1048576).toFixed(2)} MB</small></div>
+        <button data-action="desk-choose" class="flat-btn">替换</button><button data-action="desk-remove" class="icon-close" aria-label="移除文件">${icon('x',17)}</button></div>`:
+        `<button id="choosePdf" data-action="desk-choose" type="button">${icon('paperclip',25)}
+          <b>选择一份 PDF</b><span>或将文件拖到这里 · 最大 25 MB · 需有文字层</span></button>`;
+  }
+  function page(){
+    const own=S.mode==='personal';
+    const endpoint=personalKey?apiOrigin(personalKey.apiBase)+' · '+personalKey.model:'设置 API 与模型';
+    return `<div class="page-scroll"><main class="pdf-work">
+      <div class="pdf-heading"><h1>论文复核</h1><button class="flat-btn" data-action="open-tutorial">${icon('help',16)} 使用说明</button></div>
+      <div class="pdf-form">
+        <div id="composer" class="pdf-drop">${fileBox()}</div>
+        <div class="pdf-head"><label for="paperCode">广场地址码</label><button data-action="plaza" class="flat-btn">去广场找论文 ${icon('right',14)}</button></div>
+        <input id="paperCode" class="desk-input" value="${esc(d.code)}" placeholder="PL-XXXX-XXXX-XXXX" spellcheck="false" maxlength="26" autocomplete="off" aria-describedby="paperMatch">
+        <div id="paperMatch" role="status">${title()}</div>
+        <div class="pdf-head"><label for="reviewChatInput">查询要求 <span>选填</span></label><span id="focusLen">${Array.from(d.focus).length} / 20</span></div>
+        <input id="reviewChatInput" class="desk-input" value="${esc(d.focus)}" maxlength="40" placeholder="例如，核对表 2 与结论是否一致" autocomplete="off" aria-describedby="focusLen">
+        <div class="pdf-head"><b>复核方式</b><span>全文复算与跨页对照</span></div>
+        <div class="desk-choice">
+          <button aria-pressed="${!own}" data-action="desk-free">${icon('star',16)} 免费额度</button>
+          <button aria-pressed="${own}" data-action="desk-own">${icon('cog',16)} 自带 API Key</button>
+        </div>
+        ${own?`<button class="desk-api" data-action="desk-own">${esc(endpoint)} ${icon('right',16)}</button><p class="desk-hint">全文和图表页会分批发送到你选择的接口，多次调用会分别计费。纯文本模型可在下方关闭读图。</p>`:
+           `<div class="desk-quota"><span data-qdetail>${esc(quotaDetail())}</span><span data-ip-limit>${esc(ipQuotaLabel())}</span></div>`}
+        <details class="desk-options"><summary>复核与导出选项</summary>
+           <label><input type="checkbox" data-desk="vision" ${d.vision?'checked':''}>逐项读图表，按页分批核对（最多 24 批）</label>
+           ${own?'':`
+             <label><input type="checkbox" data-desk="web" ${d.web?'checked':''}>联网查方法与规范</label>`}
+           <label><input type="checkbox" data-desk="auto" ${d.auto?'checked':''}>完成后自动下载 PPT</label>
+           <label><input type="checkbox" data-desk="save" ${d.save?'checked':''}>在我的账号保留摘要（最近 10 条）</label>
+        </details>
+        <label class="desk-policy"><input type="checkbox" data-desk="consent" ${d.consent?'checked':''}>
+          <span>我有权提交此文，同意本站将${'全文'+(d.vision?'及图表页（分批，最多 24 批）':'')}交给所选模型，并为排障和使用统计保存账号、IP、论文、提问及回复，限管理员查看，最多 30 天。本站不保存 PDF 原件和 Key。</span></label>
+        <div id="deskError" role="alert" hidden></div>
+        <button id="deskRun" data-action="desk-start" class="btn primary large">${Account.user()?'开始复核':'登录后复核'} ${icon('arrow',17)}</button>
+      </div>
+    </main></div>`;
+  }
+  function fail(text){
+    const panel=$('#deskError');
+    if(panel){panel.hidden=!text;panel.textContent=text||'';if(text)panel.scrollIntoView({block:'nearest'});}
+    else if(text)toast(text);
+  }
+  function attach(files){
+    if(files.length!==1)return toast('每次只接受一份 PDF，请重新选择。');
+    const file=files[0].file;
+    if(!file||!file.size||file.size>25*1024*1024||!/\.pdf$/i.test(file.name))return toast('请选择一份不超过 25 MB 的有效 PDF。');
+    d.file=file;d.consent=false;
+    if(S.page!=='chat')open();else render();
+  }
+  function matchState(message){
+    const panel=$('#paperMatch');
+    if(!panel)return;
+    if(message)panel.textContent=message;else panel.innerHTML=title();
+  }
+  async function verify(){
+    clearTimeout(timer);
+    if(d.paper&&d.paper.code===d.code)return true;
+    const id=++revision;
+    const c=d.code.toUpperCase().replace(/[\s-]/g,'');
+    if(!/^PL[A-F0-9]{12}$/.test(c)){
+      matchState(d.code?'地址码格式应为 PL-XXXX-XXXX-XXXX':'');
+      return false;
+    }
+    matchState('核对题名中…');
+    try{
+      const paper=await api('paper-code',{code:c},AbortSignal.timeout(8000));
+      if(id!==revision)return false;
+      d.paper=paper;d.code=paper.code;if($('#paperCode'))$('#paperCode').value=d.code;
+      matchState();return true;
+    }catch(error){if(id===revision)matchState(error.message);return false;}
+  }
+  function edit(t){
+    if(t.id==='paperCode'){
+      clearTimeout(timer);revision++;d.code=t.value.trim();d.paper=null;
+      d.consent=false;const cb=$('[data-desk="consent"]');if(cb)cb.checked=false;
+      matchState();timer=setTimeout(verify,320);
+    }
+    if(t.id==='reviewChatInput'){
+      const chars=Array.from(t.value);d.focus=chars.slice(0,20).join('');
+      if(t.value!==d.focus)t.value=d.focus;
+      $('#focusLen').textContent=Array.from(d.focus).length+' / 20';
+      if(chars.length>20)toast('查询要求最多 20 个字，已保留前 20 个字。');
+    }
+    if(t.dataset.desk&&Object.hasOwn(d,t.dataset.desk)&&t.type==='checkbox'){
+      d[t.dataset.desk]=t.checked;
+      if(t.dataset.desk==='vision'){d.consent=false;render();const more=$('.desk-options');if(more)more.open=true;}
+    }
+  }
+  async function submit(){
+    if(preparing||S.busy||!Account.requireReview(()=>open()))return;
+    if(!d.file)return fail('请先选择一份 PDF。');
+    if(!d.code)return fail('请输入论文广场或知网广场的地址码。');
+    if(!d.consent)return fail('请阅读并勾选本次复核的数据使用说明。');
+    if(S.mode==='personal'&&!personalKey)return action('desk-own');
+    const current=d,button=$('#deskRun');
+    preparing=true;button.disabled=true;fail('');
+    try{
+      if(!await verify())return fail('请核对地址码并确认对应题名。');
+      const file=d.file,code=d.code;
+      const data=await fileToBase64(file);
+      if(current!==d||d.file!==file||d.code!==code||!d.consent||S.page!=='chat'||S.dialog||!button.isConnected)return;
+      if(!/^JVBERi0/.test(data))return fail('文件头不是 PDF，请下载原文后再试。');
+      const own=S.mode==='personal';
+      if(own&&(!personalKey||d.focus.includes(personalKey.key)))return fail('请检查个人 API 设置。不要在提问中输入 Key。');
+      if(!own&&(!S.quota?.available||(!S.quota.unlimited&&!S.quota.remaining)||S.quota.siteRemaining===0||waitLeft()))
+        return fail(quotaDetail()+' 可改用自带 API Key。');
+      S.returnPage='chat';S.context=null;S.pending=null;S.record=d.save;S.autoPpt=d.auto;
+      S.runMode=own?'personal':'shared';
+      return startTask('/api/analyze',{source:'local',mode:'rules',fullText:'preview',notice,paperCode:code,
+        prepareVision:d.vision,...(own?visualSettings():{}),allowExcerpts:true,files:[{path:'paper.pdf',data}],reviewFocus:d.focus},'正在核对地址码和 PDF 全文');
+    }catch(e){fail(e.message);}
+    finally{preparing=false;button.disabled=false;}
+  }
+  function continueReview(msg){
+    const own=S.runMode==='personal';
+    if(!d.paper||!d.consent||msg.paperCode!==d.code||msg.format!=='PDF'||msg.papers?.length!==1||!msg.previewId||!msg.chars)
+      throw Error('未能确认上传内容，未调用模型。');
+    return startTask('/api/analyze',{mode:S.runMode,fullText:'confirm',previewId:msg.previewId,paperCode:d.code,
+      notice,allowExcerpts:true,reviewFocus:d.focus,saveHistory:d.save,
+      ...(own?{...personalKey,...visualSettings()}:{vision:d.vision&&!!msg.visionPages?.length,webSearch:d.web})},
+      '复核全文 · '+msg.pageCount+' 页 · '+num(msg.chars)+' 字符');
+  }
+  function action(name,data={}){
+    switch(name){
+      case 'desk-start':return submit();
+      case 'desk-copy':return copyText(data.code,'已复制广场地址码');
+      case 'desk-contact':return contact(data.el);
+      case 'desk-choose':return $('#fileInput').click();
+      case 'desk-remove':d.file=null;d.consent=false;return render();
+      case 'desk-free':d.consent=false;S.modeChosen=true;S.mode='shared';return render();
+      case 'desk-own':
+        if(!Account.requireReview(()=>action('desk-own')))return;
+        d.consent=false;const consent=$('[data-desk="consent"]');if(consent)consent.checked=false;
+        S.dialog={type:'settings',mode:'personal'};renderOverlay();return;
+    }
+  }
+  return {revoke(){d.consent=false;},open,page,guide,downloadLink,facts,attach,reset,edit,continueReview,action,completed:reset};
 })();

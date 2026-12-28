@@ -1,0 +1,33 @@
+#paperGuide{position:fixed;inset:0;z-index:2000;isolation:isolate;opacity:0;transition:opacity .18s;overscroll-behavior:contain}
+#paperGuide.pg-ready{opacity:1}
+#paperGuide.pg-center{background:rgba(0,0,0,.7)}
+.pg-light{position:absolute;border-radius:16px;box-shadow:0 0 0 2px #fff,0 0 0 200vmax rgba(0,0,0,.72);pointer-events:none;
+  transition:top .32s cubic-bezier(.2,.8,.2,1),left .32s cubic-bezier(.2,.8,.2,1),width .32s,height .32s}
+.pg-light:after{content:"";position:absolute;inset:-2px;border:2px solid #fff;border-radius:inherit;animation:pl-beacon 2.4s ease-out infinite}
+.pg-card{position:absolute;width:min(355px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain;
+  padding:18px 22px 20px;background:var(--bg);border:1px solid var(--edge);border-radius:22px;box-shadow:0 14px 58px #0005;line-height:1.5}
+.pg-ready .pg-card{transition:top .3s cubic-bezier(.2,.85,.2,1),left .3s cubic-bezier(.2,.85,.2,1)}
+.pg-top,.pg-controls{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.pg-top{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.pg-top button{color:var(--soft);min-height:32px;min-width:38px;font-size:13px;font-weight:400}
+.pg-top button:hover{color:var(--ink);text-decoration:underline}
+.pg-meter{height:3px;background:var(--edge);border-radius:6px;overflow:hidden;margin:9px 0 17px}
+.pg-meter i{display:block;height:100%;background:var(--ink);border-radius:inherit}
+.pg-copy{animation:pl-intro .28s ease-out}
+.pg-copy h2{font-size:21px;letter-spacing:-.4px;line-height:1.4;margin:0 0 7px;font-weight:650}
+.pg-copy p{font-size:14px;line-height:1.72;margin:0;color:var(--soft)}
+.pg-controls{margin-top:19px}
+.pg-controls .btn{min-height:40px;min-width:85px;justify-content:center}
+.pg-controls [data-tour=next]{margin-left:auto}
+.pg-controls [data-tour=next]:focus:not(:focus-visible){outline:0}
+.account-dialog{animation:pl-intro .24s ease-out}
+.account-dialog .account-switch .linkish{font-weight:650;text-decoration:underline;text-underline-offset:4px}
+@keyframes pl-intro{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+@keyframes pl-beacon{0%,8%{opacity:.65;transform:scale(1)}60%,100%{opacity:0;transform:scale(1.045)}}
+@media(max-width:480px),(max-height:650px){
+  .pg-card{padding:12px 17px 16px;border-radius:18px}
+  .pg-copy h2{font-size:19px}.pg-copy p{line-height:1.58}.pg-meter{margin:6px 0 11px}.pg-controls{margin-top:14px}
+}
+@media(prefers-reduced-motion:reduce){
+  #paperGuide,.pg-light,.pg-light:after,.pg-ready .pg-card,.pg-copy,.account-dialog{animation:none;transition:none}
+}

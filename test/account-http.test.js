@@ -10,7 +10,6 @@ test('注册登录、同源限制、历史上限、换账号相同 IP 只用一�
   let paid=0,time=1797100000;
   const messages=[];
   const server=createApp({env,clock:()=>time,mailer:async(email,code)=>messages.push({email,code}),
-    engine:{online:async p=>({papers:p.refs.length,items:p.refs.map((_,i)=>({title:'Article '+i,paper:'P'+i,abstract:'Public paper'})),source:'selection',findings:[],warning:''})},
     transport:async(url,o)=>{
       assert.equal(url,require('../lib/model').ENDPOINT);paid++;
       const rows=JSON.parse(JSON.parse(o.body).messages[1].content).papers;
@@ -50,16 +49,22 @@ test('注册登录、同源限制、历史上限、换账号相同 IP 只用一�
   assert.equal((await call('register',{name:'小张',password:'bad'})).status,400);
   assert.equal((await call('register',{name:'小张',password:'valid but missing email'})).status,400);
   await sign('register','小张');
-  const refs=Array.from({length:10},(_,i)=>'W1234567'+i);
-  const first=await call('search',{refs,mode:'shared',saveHistory:true});
-  assert.equal(first.result?.debited,10,first.message||first.error);
-  for(let i=0;i<10;i++)assert.equal((await call('search',{refs:refs.slice(0,1),mode:'rules',saveHistory:true})).result?.historySaved,true);
+  const {preview:material,confirm}=require('./single-pdf.test');
+  await call('plaza');
+  async function review(){
+    const preview=await call('analyze',material);
+    assert.equal(preview.type,'full-preview');
+    return call('analyze',{...confirm,previewId:preview.previewId,saveHistory:true});
+  }
+  for(let i=0;i<10;i++){
+    const r=await review();assert.equal(r.result.debited,1);assert.equal(r.result.historySaved,true);time+=301;
+  }
   assert.equal((await call('history')).data.length,10);
   await call('logout',{});assert.equal((await call('history')).status,401);
   time+=60;await sign('register','小李');time+=300;
   assert.equal((await call('history')).data.length,0);
-  assert.equal((await call('search',{refs:refs.slice(0,1),mode:'shared'})).status,429);
-  assert.equal(paid,1);
+  assert.equal((await review()).status,429);
+  assert.equal(paid,10);
   await call('logout',{});await sign('login','小张');
   assert.equal((await call('history')).data.length,10);
   await call('history/clear',{});assert.equal((await call('history')).data.length,0);

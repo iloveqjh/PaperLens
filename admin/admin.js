@@ -20,7 +20,7 @@
   }
   function lock(value){
     busy=value;
-    for(const control of document.querySelectorAll('input, button'))control.disabled=value||!allowed;
+    for(const control of document.querySelectorAll('input, textarea, button'))control.disabled=value||!allowed;
     $('access').setAttribute('aria-busy',String(value));
     $('dashboard').setAttribute('aria-busy',String(value));
     syncControls();
@@ -35,6 +35,7 @@
     $('usageNext').disabled=waiting||!usage||usage.page*usage.pageSize>=usage.total;
     $('usagePanel').setAttribute('aria-busy',String(loadingUsers));
     $('usageRefresh').textContent=loadingUsers?'加载中…':'刷新用量';
+    mail.sync();
   }
   function inlineStatus(id,text='',error=false){
     const el=$(id);
@@ -44,6 +45,7 @@
   }
   function credentialForm(must=false){
     if(switchDialog.open)switchDialog.close();
+    mail.reset();
     const changing=!!token;
     required=must;
     $('access').reset();
@@ -60,6 +62,7 @@
     $('password').focus();
   }
   function signOut(reason='',error=false){
+    deskView.reset();
     token='';deadline=0;lastUpdate=0;paused=false;stopped=null;
     configured=false;limit=0;editingLimit=false;usage=null;loadingUsers=false;
     $('dailyLimit').value='';$('userQuery').value='';
@@ -137,6 +140,7 @@
   }
   function siteStatus(value){
     stopped=typeof value==='boolean'?value:null;
+    if(stopped!==false)mail.invalidate();
     $('sitePanel').classList.toggle('stopped',stopped===true);
     $('siteTitle').textContent=stopped===null?'主站状态待确认':stopped?'主站已拉闸 · HTTP 503':'主站运行中';
     $('siteNote').textContent=stopped===null?'请刷新以确认主站状态。':stopped?
@@ -189,6 +193,13 @@
     const registered=element('small','注册 ');
     registered.append(timestamp(user.createdAt,true));
     name.append(registered);
+    if(user.notices===true){
+      const add=element('button','加入通知');
+      add.type='button';add.className='mail-add';
+      add.setAttribute('aria-label','将已订阅的 '+user.name+' 加入收件人');
+      add.addEventListener('click',()=>mail.add(user.name));
+      name.append(add);
+    }else name.append(element('small','未订阅'));
     row.append(name);
     function cell(label,...contents){
       const td=element('td');
@@ -249,6 +260,171 @@
     catch(e){message(e.message,true);}
     finally{lock(false);if(!$('auth').hidden)$('password').focus();}
   }
+  const mail=(()=>{
+    const fieldIds=['mailSelected','mailAll','mailNames','mailSubject','mailText'];
+    let preview=null,working='',checking=false,active=false,poll,expiration,generation=0;
+    const blocked=()=>busy||!allowed||!token||required||$('dashboard').hidden||$('data').hidden;
+    const names=()=>[...new Set($('mailNames').value.normalize('NFKC').split(/[\s,，、;；]+/u).filter(Boolean))];
+    function sync(){
+      const unavailable=blocked(),locked=unavailable||!!working;
+      $('mailStopped').hidden=stopped===false;
+      $('mailStopped').textContent=stopped===null?'请刷新主站状态后再发送。':'主站已停用，恢复后才能发送邮件。';
+      for(const id of fieldIds)$(id).disabled=locked;
+      $('mailToggle').disabled=locked;
+      $('mailEdit').disabled=locked;
+      $('mailRefresh').disabled=locked||checking;
+      $('mailPreview').disabled=locked||checking||active||stopped!==false;
+      $('mailPreview').textContent=working==='preview'?'正在核对…':'预览并核对人数';
+      $('mailSend').disabled=$('mailPreview').disabled||!preview||preview.until<=Date.now();
+      $('mailEditor').setAttribute('aria-busy',String(!!working));
+    }
+    function invalidate(){
+      preview=null;
+      clearTimeout(expiration);
+      $('mailReview').hidden=true;
+      $('mailPreview').hidden=false;
+      $('mailSend').disabled=true;
+      $('mailSend').textContent='确认发送';
+      for(const id of ['mailSummary','mailTextView','mailSubjectView','mailReviewHint'])$(id).textContent='';
+      inlineStatus('mailFeedback');
+    }
+    function update(){
+      invalidate();
+      $('mailRecipients').hidden=$('mailAll').checked;
+      for(const [id,n,max] of [['mailNamesCount',names().length,50],['mailSubjectCount',[...$('mailSubject').value].length,70],
+        ['mailTextCount',[...$('mailText').value].length,2000]]){
+        $(id).textContent=n+' / '+max;$(id).classList.toggle('problem',n>max);
+      }
+    }
+    function open(value){
+      $('mailEditor').hidden=!value;
+      $('mailToggle').setAttribute('aria-expanded',String(value));
+      $('mailToggle').textContent=value?'收起':'写通知';
+      if(!value)invalidate();
+      else{update();refresh();}
+    }
+    function clearDraft(){
+      $('mailSelected').checked=true;$('mailAll').checked=false;
+      for(const id of ['mailNames','mailSubject','mailText'])$(id).value='';
+      update();
+    }
+    function reset(){
+      generation++;
+      clearTimeout(poll);
+      active=checking=false;working='';
+      open(false);clearDraft();
+      $('mailJob').hidden=true;$('mailProgressText').textContent='';$('mailProgress').value=0;
+      inlineStatus('mailStatus');
+    }
+    function progress(job){
+      clearTimeout(poll);
+      active=job?.active===true;
+      $('mailJob').hidden=!job;
+      if(!job)return;
+      const {total,sent,failed,skipped}=job;
+      $('mailProgressText').textContent=(active?'正在发送':'发送结束')+' · 共 '+count(total)+' 份，已发送 '+count(sent)+
+        '，失败 '+count(failed)+'，跳过 '+count(skipped);
+      $('mailProgress').max=Math.max(1,total);
+      $('mailProgress').value=Math.min(total,sent+failed+skipped);
+      if(active)poll=setTimeout(refresh,3000);
+    }
+    async function refresh(){
+      if(checking||working||!token||required||$('dashboard').hidden)return;
+      clearTimeout(poll);
+      const guard=generation;
+      checking=true;sync();
+      try{
+        const job=await request('notices/status');
+        if(guard!==generation)return;
+        inlineStatus('mailStatus');progress(job);
+      }catch{
+        if(guard===generation)inlineStatus('mailStatus','未能获取发送进度，请刷新进度核对后再操作。',true);
+      }finally{if(guard===generation){checking=false;sync();}}
+    }
+    function add(name){
+      if(blocked()||working)return;
+      const list=names();
+      if($('mailEditor').hidden)open(true);
+      $('mailAll').checked=false;$('mailSelected').checked=true;
+      if(list.length<50&&!list.includes(name))list.push(name);
+      $('mailNames').value=list.join('，');
+      update();
+      if(!list.includes(name))inlineStatus('mailFeedback','一次最多指定 50 个账号，请先移除部分用户名。',true);
+      $('mailPanel').scrollIntoView({block:'start'});
+      $('mailNames').focus();
+    }
+    function draft(){
+      const all=$('mailAll').checked;
+      return {audience:all?'all':'selected',names:all?[]:names(),subject:$('mailSubject').value.trim(),text:$('mailText').value.trim()};
+    }
+    function invalid(id,msg){
+      inlineStatus('mailFeedback',msg,true);$(id).focus();
+    }
+    function showReview(data,body,start){
+      const {previewId,recipients,skipped,remaining,subject,text,expiresIn}=data;
+      if(![recipients,skipped,remaining].every(n=>Number.isSafeInteger(n)&&n>=0)||
+         typeof subject!=='string'||typeof text!=='string')throw Error('预览不完整，请重新核对。');
+      const until=start+1000*Math.min(120,expiresIn);
+      $('mailSummary').textContent=(body.audience==='all'?'全部订阅者':'指定账号')+' · 实际收件 '+count(recipients)+
+        ' 人，未订阅或不存在 '+count(skipped)+' 人。今日还可发送 '+count(remaining)+' 份。';
+      $('mailSubjectView').textContent=subject;$('mailTextView').textContent=text;
+      const issue=!recipients?'没有可接收邮件的订阅账号。':recipients>remaining?'今日剩余额度不足，请减少收件人或明天再发。':
+        !previewId||!(until>Date.now())?'预览无效或已过期，请重新预览。':'';
+      if(!issue){
+        preview={previewId,until,body};
+        expiration=setTimeout(()=>{
+          invalidate();inlineStatus('mailFeedback','预览已过期，请重新核对收件人数。',true);
+        },until-Date.now());
+      }
+      $('mailReviewHint').classList.toggle('problem',!!issue);
+      $('mailReviewHint').textContent=issue||'预览 2 分钟内有效。确认后逐人投递，已发出的邮件无法撤回。';
+      $('mailSend').textContent='确认发送给 '+count(recipients)+' 人';
+      $('mailPreview').hidden=true;$('mailReview').hidden=false;
+      $('mailReview').focus();
+    }
+    async function review(event){
+      event.preventDefault();
+      if(blocked()||working||checking||active||stopped!==false||$('mailEditor').hidden||!checkTime())return;
+      invalidate();
+      const body=draft();
+      if(body.audience==='selected'&&(!body.names.length||body.names.length>50))
+        return invalid('mailNames','请填写 1–50 个用户名。');
+      if(body.names.some(n=>n.includes('@')))return invalid('mailNames','请填写站内用户名，无需邮箱地址。');
+      if(!body.subject||[...$('mailSubject').value].length>70)return invalid('mailSubject','标题需为 1–70 个字符。');
+      if(!body.text||[...$('mailText').value].length>2000)return invalid('mailText','正文需为 1–2000 个字符。');
+      const guard=generation,start=Date.now();
+      working='preview';sync();
+      try{
+        const data=await request('notices/preview',body);
+        if(guard===generation&&data&&stopped===false&&JSON.stringify(body)===JSON.stringify(draft()))showReview(data,body,start);
+      }catch(e){if(guard===generation)inlineStatus('mailFeedback',e.message,true);}
+      finally{if(guard===generation){working='';sync();}}
+    }
+    async function send(){
+      if(blocked()||working||checking||active||stopped!==false||!preview||!checkTime())return;
+      if(preview.until<=Date.now()||JSON.stringify(preview.body)!==JSON.stringify(draft())){
+        invalidate();inlineStatus('mailFeedback','预览已失效，请重新核对。',true);return;
+      }
+      const guard=generation,{previewId}=preview;
+      invalidate();working='send';sync();
+      inlineStatus('mailStatus','正在提交发送任务…');
+      try{
+        const job=await request('notices/send',{previewId});
+        if(guard!==generation)return;
+        if(!job)throw Error('未收到任务状态。');
+        clearDraft();inlineStatus('mailStatus');progress(job);
+      }catch(e){
+        if(guard===generation)inlineStatus('mailStatus',e.message+' 请先刷新进度，避免重复发送。',true);
+      }finally{if(guard===generation){working='';sync();}}
+    }
+    $('mailToggle').addEventListener('click',()=>{if(!blocked()&&!working)open($('mailEditor').hidden);});
+    $('mailRefresh').addEventListener('click',refresh);
+    for(const id of fieldIds)$(id).addEventListener('input',update);
+    $('mailForm').addEventListener('submit',review);
+    $('mailEdit').addEventListener('click',()=>{invalidate();$('mailSubject').focus();});
+    $('mailSend').addEventListener('click',send);
+    return {sync,reset,invalidate,add};
+  })();
   function valid(value,min){
     const len=[...value].length;
     return !!value.trim()&&len>=min&&len<=128;
@@ -318,7 +494,7 @@
     $('switchTitle').textContent=stopped?'确认恢复主站？':'确认全站拉闸？';
     $('switchNote').textContent=stopped?
       '主站将重新接受访问和复核请求。共享 AI 保留原来的开关设置。':
-      '主站将返回 503，账号、提交、下载、规则复核、共享 AI 和个人 Key 都将停用。系统会尝试终止进行中的任务，已发给上游的请求仍可能计费。管理端保持在线，重启不会自动恢复主站。';
+      '主站将返回 503，账号、提交、下载、规则复核、共享 AI 和个人 Key 都将停用。未发出的通知会跳过。系统会尝试终止进行中的任务，已发给上游的请求仍可能计费。管理端保持在线，重启不会自动恢复主站。';
     $('confirmWord').textContent=stopped?'RESTORE':'STOP';
     $('confirmText').value='';
     $('switchApply').disabled=true;
@@ -359,6 +535,81 @@
     availability();
     message(paused?'共享 AI 已暂停。':'已解除共享 AI 暂停。');
   }));
+  const deskView=(()=>{
+    const panel=$('deskPanel'),detail=$('deskDetail'),rows=$('deskList'),query=$('deskQuery');
+    const label={running:'处理中',complete:'已完成',interrupted:'服务中断',cancelled:'已停止',failed:'未完成'};
+    let group=true,page=1,serial=0,filter='';
+    const hide=()=>{detail.replaceChildren();detail.hidden=true;};
+    function reset(){
+      serial++;group=true;page=1;filter='';query.value='';hide();rows.replaceChildren();
+      $('deskNav').hidden=true;$('deskCount').textContent='';
+      $('deskByPaper').setAttribute('aria-pressed','true');$('deskByTime').setAttribute('aria-pressed','false');
+    }
+    function button(name,action){
+      const b=element('button',name);b.type='button';b.addEventListener('click',action);return b;
+    }
+    function show(r){
+      hide();
+      detail.append(element('h3',r.paper.title));
+      const meta=[r.code,beijing.format(r.at),r.account,'IP '+(r.ip||'未知'),r.mode==='personal'?'个人 API':'免费额度',label[r.status]].join(' · ');
+      detail.append(element('p',meta));
+      for(const [name,content] of [['用户提问',r.request||'未指定，自动复核全文'],['模型回复',r.answer||'没有可用回复'],['规则线索',r.rules?.join('\n')||'没有可用线索'],['读图页',r.pages?.join('、')||'无']]){
+        detail.append(element('strong',name),element('p',content));
+      }
+      const actions=element('div');actions.className='tools';
+      actions.append(button('收起详情',hide),button('删除本条记录',()=>{
+        const question=element('span','此操作无法恢复。');
+        actions.replaceChildren(question,button('取消',()=>show(r)),button('确认删除',async()=>{
+          if(!token||required||busy)return;
+          const n=++serial;
+          try{const data=await request('reviews',{action:'delete',id:r.id});if(data&&n===serial)list(1);}
+          catch(e){if(n===serial)message(e.message,true);}
+        }));
+      }));
+      detail.append(actions);detail.hidden=false;detail.focus();
+    }
+    async function get(id){
+      const n=++serial;hide();
+      try{const data=await request('reviews',{action:'detail',id});if(n===serial&&data)show(data);}
+      catch(e){if(n===serial)message(e.message,true);}
+    }
+    async function list(next=1){
+      if(!token||required||busy)return;
+      if(next===1)filter=query.value.trim();
+      const n=++serial;
+      hide();rows.replaceChildren();$('deskNav').hidden=true;
+      $('deskByPaper').setAttribute('aria-pressed',String(group));
+      $('deskByTime').setAttribute('aria-pressed',String(!group));
+      $('deskCount').textContent='正在查询…';
+      try{
+        const data=await request('reviews',{action:'list',query:filter,page:next,group});
+        if(!data||n!==serial)return;
+        page=data.page;
+        const pages=Math.max(1,Math.ceil((group?data.papers:data.reviews)/data.pageSize));
+        $('deskCount').textContent=data.papers+' 篇论文 · '+data.reviews+' 次提交 · '+data.users+' 个账号';
+        for(const p of data.items){
+          const row=element('div'),body=element('div');
+          const line=[beijing.format(p.at),p.code,...(group?[p.uses+' 次',p.readers+' 个账号']:[p.account,p.mode==='personal'?'个人 API':'免费额度',label[p.status]])];
+          body.append(element('strong',p.title),element('small',line.join(' · ')));
+          row.append(body,group?button('查看提交',()=>{query.value=p.code;group=false;list();}):button('查看对话',()=>get(p.id)));
+          rows.append(row);
+        }
+        if(!data.items.length)rows.append(element('p','没有符合条件的记录。'));
+        $('deskNav').hidden=pages<=1;$('deskPage').textContent=page+' / '+pages;
+        $('deskPrev').disabled=page<=1;$('deskNext').disabled=page>=pages;
+        $('deskRefresh').textContent='刷新记录';
+      }catch(e){if(n===serial)$('deskCount').textContent=e.message;}
+    }
+    $('deskSearch').addEventListener('submit',e=>{e.preventDefault();list();});
+    $('deskRefresh').addEventListener('click',()=>list());
+    $('deskReset').addEventListener('click',()=>{query.value='';list();});
+    $('deskByPaper').addEventListener('click',()=>{group=true;list();});
+    $('deskByTime').addEventListener('click',()=>{group=false;list();});
+    $('deskPrev').addEventListener('click',()=>list(Math.max(1,page-1)));
+    $('deskNext').addEventListener('click',()=>list(page+1));
+    window.addEventListener('pagehide',reset);
+    return {reset};
+  })();
   $('logout').addEventListener('click',()=>run(async()=>{
     try{
       const result=await request('logout');
@@ -367,7 +618,7 @@
   }));
   setInterval(()=>{
     if(!checkTime()||document.hidden||$('dashboard').hidden||switchDialog.open||busy||!lastUpdate||!$('alert').hidden)return;
-    if(document.activeElement?.tagName==='INPUT')return;
+    if(['INPUT','TEXTAREA'].includes(document.activeElement?.tagName))return;
     if(Date.now()-lastUpdate>=30000)run(dashboard);
   },1000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkTime();});

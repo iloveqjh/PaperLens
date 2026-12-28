@@ -4,9 +4,11 @@
 
 **找论文，核对原表，把每条疑问标到具体位置。**
 
-[高清图解](docs/GALLERY.md) · [离线图册 PDF](docs/PaperLens-guide.pdf) · [六页示例 PPT](docs/PaperLens-demo.pptx) · [开发日志](docs/DEVELOPMENT.md) · [部署手册](docs/DEPLOY.md) · [非商业许可](LICENSE)
+[高清图解](docs/GALLERY.md) · [离线图册 PDF](docs/PaperLens-guide.pdf) · [六页示例 PPT](docs/PaperLens-demo.pptx) · [第五轮盲测](docs/BLIND-05.md) · [开发日志](docs/DEVELOPMENT.md) · [部署手册](docs/DEPLOY.md) · [非商业许可](LICENSE)
 
 </div>
+
+> **Web 2.6.3 社区版**　以下网页截图和离线图册来自 2.4 旧版演示。当前网站每次复核一篇带广场地址码的 PDF。示例 PPT 和命令行演示仍可独立使用。
 
 [![PaperLens 论文广场，支持按学校、类型、学科和时间浏览公开题录](docs/images/plaza.png)](docs/GALLERY.md)
 
@@ -23,13 +25,13 @@ PaperLens 帮学生、老师和审稿人核对论文。你可以从题名、学�
 | 你想做什么 | 从这里开始 | 需要准备 |
 | --- | --- | --- |
 | 先看看复核报告长什么样 | [六页可编辑 PPT](docs/PaperLens-demo.pptx) 或下方离线演示 | 下载现成 PPT 无需安装 |
-| 按学校、期刊和日期找论文 | [Web 2.4](docs/DEPLOY.md) | Node.js 与 npm。浏览免登录，网站复核需注册 |
+| 按学校、期刊和日期找论文 | [Web 2.6.3](docs/DEPLOY.md) | Node.js 22.13+ 与 npm。浏览免登录，正式复核需登录并使用共享或个人模型 |
 | 在 Windows 上核对本地文件 | [桌面版源码和构建说明](desktop/README.md) | Windows x64、.NET Framework、Python 和 PowerShell |
 | 让 Codex 等支持 Skill 的工具按同一流程检查 | [paper-data-audit](skills/paper-data-audit/SKILL.md) · [安装和样例](skills/paper-data-audit/references/run.md) | 读方法无需依赖，运行脚本使用 Python 3.11+ |
 
 ### 三条命令跑出第一份报告
 
-在仓库根目录打开终端。建议使用 Node.js 22 或 24，首次安装依赖需要访问 npm 或本地缓存。
+在仓库根目录打开终端。请使用支持内置 `node:sqlite` 的 Node.js 22.13 或更高版本，首次安装依赖需要访问 npm 或本地缓存。
 
 ```sh
 npm ci --ignore-scripts
@@ -37,9 +39,30 @@ npm run demo
 npm start
 ```
 
-第二条命令在 `out/demo-*/` 生成 `review.json` 和 `PaperLens-demo.pptx`。它只读取内置合成数据，无需账号、邮箱或模型 Key。第三条命令启动 [本地论文广场](http://127.0.0.1:8787/)。默认可浏览，想在网站里上传材料和复核，请先按[部署手册](docs/DEPLOY.md)配置注册邮件。按 Ctrl+C 停止服务。
+第二条命令在 `out/demo-*/` 生成 `review.json` 和 `PaperLens-demo.pptx`。它只读取内置合成数据，无需账号、邮箱或模型 Key。第三条命令启动[本地论文广场](http://127.0.0.1:8787/)。按 Ctrl+C 停止。首次自建网站请按[部署手册](docs/DEPLOY.md)配置账号目录、注册邮件和模型。需要在本机处理自己的材料时，可直接运行 [Skill 的 Python 脚本](skills/paper-data-audit/references/run.md)。
 
-## 从找论文到做汇报
+## 在网站复核一篇论文
+
+1. 登录后打开「论文广场」或「知网广场」，核对作者、期刊、日期和版本。按原站权限下载原文，点同一题录的「上传复核」。也可把本站的 PL 地址码粘贴到「论文复核」。DOI 和网址不能代替地址码。
+2. 选择一份未加密、有文字层、保留首页的 PDF，最大 25 MB。首页题名或 DOI 要与题录匹配。全扫描稿请先在本地做 OCR，再核对页序和表格。查询要求可留空，最多 20 字。
+3. 选择「免费额度」或「自带 API Key」。个人接口支持 Chat Completions、Responses、Anthropic Messages 和 Gemini。请核对协议、公网 HTTPS 地址和模型 ID。测试连接、正文和各批读图请求都可能产生费用。
+4. 展开「复核与导出选项」。**读图和保留最近 10 条账号摘要默认开启**。纯文本模型请关闭读图。联网查方法仅用于共享模式，与自动下载 PPT 一样默认关闭。
+5. 确认有权提交，阅读并勾选数据使用说明，点「开始复核」。网站先解析和匹配 PDF，预检通过后自动提交给模型。预检失败不扣共享篇数。完成后用「导出报告」或「PPT 汇报」保存结果，导出无需再调用模型。
+
+**上传前请确认数据去向。** PDF 先交给当前网站。模型可能收到提取的全文、提问和整页截图，截图也可能包含署名和联系方式。关闭账号摘要后，管理员仍可按权限查看正式复核的提问与回复摘要等记录，后台按最近 30 天、最多 1 万条定期清理。详见[数据流和权限](SECURITY.md)。
+
+### 怎样读报告
+
+| 报告栏目 | 建议先查什么 |
+| --- | --- |
+| 逐项复算 | 查看原数、算式、分母、精度和未配对项。程序可复算部分比例、合计、样本筛选和统计量。「模型配对」保留为候选，不计入程序复算数或差异数。 |
+| 跨页对照 | 按 PDF 文件顺序找页码，提取行号每页从 1 开始。两处都能定位后，再确认组别、单位、时点和分析集是否一致。 |
+| 图表清单 | 区分程序比较的嵌入位图与模型转录的页面。已读比例只覆盖识别出的候选。回看列名、图例、共用对照及脚注，核实漏读和错列。 |
+| 复核方向 | 16 类清单与 58 张方法卡提供检查依据。反馈包括缺材料与不适用项。已反馈不代表已核实，原始数据、代码、伦理记录等可能需要另取。 |
+
+详见[部署手册中的文件和图像范围](docs/DEPLOY.md#文件与图像范围)。一份报告只能说明这次材料和读取范围内发现了什么。
+
+## 从找论文到做汇报 · 旧版图解
 
 | 按学校浏览 | 按条件缩小范围 |
 | --- | --- |
@@ -47,11 +70,11 @@ npm start
 | 选高校，按校名、简称或拼音定位。分类标签采用历史项目口径。 | 组合作者、院系、期刊和发表日期。同名作者还要核对署名单位或 ORCID。 |
 | **中文题录** | **批量选择** |
 | [![知网期刊门户公开题录](docs/images/cnki.png)](docs/images/cnki.png) | [![批量选择论文](docs/images/batch.png)](docs/images/batch.png) |
-| 135 条期刊门户题录选编，支持导入个人题录。全文以出版方和合法访问权限为准。 | 勾选多篇，填写想核对的问题。AI 每批最多 10 篇，规则引擎可单独运行。 |
+| 新版社区包预置 88 种期刊的 221 条公开题录，按批次补充。全文以出版方和合法访问权限为准。 | 图中是旧版批量复核操作。2.6.3 请从单篇题录点「上传复核」。 |
 
 - **查数字**　检查固定差值、比例、重复数列、百分比和统计报告。保留比较范围和不满足规律的行。
 - **看图像**　定位疑似重复区域，回到原图核对共用对照、裁剪和图注。扫描件、压缩图片和缺少原始数据都会影响判断。
-- **比文字与版本**　对已提供的材料定位重合片段，分开处理引语、方法模板和参考文献。工具没有接入全网查重库。
+- **比文字与版本**　独立 Skill 可在已提供的多份材料间定位重合片段，分开处理引语、方法模板和参考文献。工具没有接入全网查重库。
 - **做汇报**　从证据页查看原值和位置，导出可编辑 PPT。建议把能复算的事实和需要作者补充的信息分开讲。
 
 [![合成案例 PPT 第四页，展示原值、算式和反例](docs/images/slides.png)](docs/PaperLens-demo.pptx)
@@ -62,18 +85,20 @@ npm start
 
 [16 项综合复核清单](skills/paper-data-audit/references/checklist.md)覆盖版本更正、研究设计、样本流向、统计、图表、文本、引用和伦理等问题。部分步骤需要人工阅读或索取原始材料。程序不会把缺少材料记成“通过”，也不输出个人造假概率。
 
+Web 将 Skill 的说明、检查清单、方法与限制交给模型，并按论文内容选择相关指引。独立 Skill 另含本地脚本。若使用 Codex，可把整个 [paper-data-audit](skills/paper-data-audit/) 目录复制到项目的 `.agents/skills/` 下，重新打开项目后输入 `$paper-data-audit` 和材料路径。敏感材料请先确认所用工具会向哪里发送内容。
+
 ## 读代码与参与开发
 
 | 目录 | 适合从哪里读起 |
 | --- | --- |
 | [server.js](server.js) · [public/](public/) · [admin/](admin/) | Web 请求、论文广场、复核对话和独立管理界面 |
-| [lib/](lib/) | [材料分析](lib/analyze.js)、[图像](lib/images.js)、[文本](lib/textaudit.js)、[模型输入](lib/model.js)、[报告](lib/pptx.js) |
+| [lib/](lib/) | [逐项复算](lib/number-review.js)、[位图比对](lib/pdf-visual.js)、[读图](lib/vision.js)、[方法库](lib/skill-engine.js)、[对话记录](lib/paper-desk.js)、[报告](lib/pptx.js) |
 | [desktop/](desktop/) · [skills/](skills/) | 原生桌面界面、Python 复核脚本与方法手册 |
 | [test/](test/) · [tools/](tools/) | 合成测试、构建、离线示例和按需安装的翻译工具 |
 
-Web 的可选模型接入固定为 DeepSeek-V4.1-Flash-1214。使用共享或个人 Key 都会把有限的复核信息交给配置的上游服务。敏感材料请先阅读[数据流与安全说明](SECURITY.md)，优先采用离线方案。
+社区包保留公开题录、中文题名、学校文字标识和源码。不附校徽、论文封面文件、摘要索引、模型权重、生产配置或用户记录。
 
-[详细开发日志](docs/DEVELOPMENT.md) · [本次版本与验证](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [第三方来源](THIRD_PARTY.md)
+[详细开发日志](docs/DEVELOPMENT.md) · [版本记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [第三方来源](THIRD_PARTY.md)
 
 ## 使用许可
 

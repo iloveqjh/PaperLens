@@ -1,5 +1,4 @@
 'use strict';
-
 /* ------------------------------------------------------------------ icons */
 const PATHS = {
   user:'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1',
@@ -62,9 +61,7 @@ function esc(v) {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
-
 /* ------------------------------------------------------------- constants */
-
 const LS={theme:'paperlens.theme',tour:'paperlens.tour.v2.2',history:'paperlens.history.v1',favorites:'paperlens.saved.v2',filters:'paperlens.filters.v2'};
 const storeLocal={
   get(k,d=''){try{return localStorage.getItem(k)??d;}catch(_){return d;}},
@@ -80,12 +77,21 @@ const S={
   report:null,reportId:'',reportWhen:'',viewFilter:'优先',showCount:24,history:[],
   methods:null,methodsError:false,methodsTab:'video',methodsQuery:'',historyQuery:'',dialog:null,menu:null,
   theme:storeLocal.get(LS.theme)==='light'?'light':'dark',doneTour:storeLocal.get(LS.tour)==='1',scrollReset:false,_lastPage:'',
-  mode:'rules',modeChosen:false,quota:null,quotaAt:Date.now(),dir:null,dirError:false,filters:emptyFilters(),lastFilters:null,
+  mode:'shared',modeChosen:false,quota:null,quotaAt:Date.now(),dir:null,dirError:false,filters:emptyFilters(),lastFilters:null,
   selection:[],saved:[],savedFilters:[],
   listing:null,searching:false,searchError:'',searchAbort:null,cursors:['*'],advanced:false,batch:false,sample:null,fresh:null,expanded:new Set(),autoPpt:false,saveResult:true,
-  pending:null,runMode:'',context:null,returnPage:'home',quickStep:0,fromSaved:false
+  readable:null,readableError:'',pending:null,runMode:'',context:null,returnPage:'home',quickStep:0,fromSaved:false
 };
+// Keep the private key bound to its chosen endpoint, outside history and UI state.
 let personalKey='';
+const apiPresets=[
+  {id:'deepseek',label:'DeepSeek',protocol:'chat',apiBase:'https://api.deepseek.com/v1',model:'deepseek-flash'},
+  {id:'openai',label:'OpenAI',protocol:'responses',apiBase:'https://api.openai.com/v1',model:''},
+  {id:'anthropic',label:'Anthropic',protocol:'anthropic',apiBase:'https://api.anthropic.com/v1',model:''},
+  {id:'gemini',label:'Google Gemini',protocol:'gemini',apiBase:'https://generativelanguage.googleapis.com/v1beta',model:''},
+  {id:'custom',label:'自定义接口',protocol:'chat',apiBase:'',model:''}
+];
+const apiProtocols=[['chat','OpenAI 兼容 · Chat'],['responses','OpenAI Responses'],['anthropic','Anthropic Messages'],['gemini','Gemini generateContent']];
 const $=s=>document.querySelector(s);
 const options=(pairs,value)=>pairs.map(([id,label])=>`<option value="${esc(id)}" ${id===value?'selected':''}>${esc(label)}</option>`).join('');
 const simple=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[\s·.\-‐,()]/g,'');
@@ -95,11 +101,11 @@ const num=n=>Number(n||0).toLocaleString('zh-CN');
 const cancelIcon=()=>`<button class="icon-close" data-action="close-dialog" aria-label="关闭">${icon('x')}</button>`;
 const modes={shared:'共享 AI',personal:'个人 Key',rules:'仅规则'};
 const timerText=n=>Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
-const waitLeft=()=>Math.max(0,(S.quota?.wait||0)-Math.floor((Date.now()-S.quotaAt)/1000));
+const waitLeft=()=>S.quota?.unlimited===true?0:Math.max(0,(S.quota?.wait||0)-Math.floor((Date.now()-S.quotaAt)/1000));
 const isLocal=()=>['localhost','127.0.0.1','[::1]'].includes(location.hostname);
 const canSendKey=()=>Account.safe();
 async function api(path,body,signal){
-  const r=await fetch('/api/'+path,body?{method:'POST',referrerPolicy:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal}:{signal});
+  const r=await fetch('/api/'+path,body?{method:'POST',referrerPolicy:'same-origin',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal}:{signal});
   const json=await r.json().catch(()=>null);
   if(!r.ok||!json?.ok)throw Object.assign(Error(json?.error||'连接暂时中断，请再试一次。'),{
     status:r.status,retryAfter:Number(r.headers.get('Retry-After'))||0
@@ -107,7 +113,7 @@ async function api(path,body,signal){
   return json.data;
 }
 function defaultMode(){
-  if(!S.modeChosen)S.mode=S.quota?.available&&canSendKey()?'shared':'rules';
+  if(!S.modeChosen)S.mode='shared';
 }
 function setQuota(q){
   if(!q)return;S.quota=q;S.quotaAt=Date.now();
@@ -115,32 +121,45 @@ function setQuota(q){
   paintQuota();
 }
 let statusRequest;
-function syncQuota(){
-  if(!statusRequest)statusRequest=api('quota',null,AbortSignal.timeout(9500)).then(setQuota).catch(()=>setQuota({available:false,remaining:0})).finally(()=>{statusRequest=null;});
-  return statusRequest;
+function syncQuota(identityChanged=false){
+  if(statusRequest&&!identityChanged)return statusRequest;
+  if(identityChanged)S.quota=null;
+  // A guest request may finish after login. Do not replace the new quota with it.
+  const pending=api('quota',null,AbortSignal.timeout(9500))
+    .catch(()=>({available:false,remaining:0}))
+    .then(q=>{if(statusRequest===pending)setQuota(q);})
+    .finally(()=>{if(statusRequest===pending)statusRequest=null;});
+  statusRequest=pending;
+  return pending;
 }
 function quotaLabel(){
+  if(S.mode==='personal')return '个人 Key · 设置';
   const q=S.quota;
   if(!q)return '查看额度';
-  if(!q.available)return S.mode==='personal'?'个人 Key':'仅规则 · 设置';
+  if(!q.available)return '共享暂停 · 设置';
+  if(q.unlimited===true)return '站长 · 不限篇数';
   return '共享剩 '+q.remaining+'/'+q.limit+' 篇'+(waitLeft()?' · '+timerText(waitLeft()):'');
 }
 function quotaDetail(){
   const q=S.quota;
   if(!q)return '正在核对共享额度…';
-  if(!q.available)return '共享服务暂不可用。可用个人 Key 或免费规则复核。';
+  if(!q.available)return '共享服务暂不可用。可用个人 API Key。';
+  if(q.unlimited===true)return '站长 · 不限篇数';
   if(!q.remaining)return '今日共享额度已用完，北京时间零点重置。';
   if(q.siteRemaining===0)return '今日全站额度已用完，明天再试或用个人 Key。';
   if(waitLeft())return timerText(waitLeft())+' 后可用共享 AI，今天还剩 '+q.remaining+' 篇。';
   return '此 IP 今天还可复核 '+q.remaining+' 篇。'+(q.siteRemaining!==null&&q.siteRemaining<q.remaining?'全站还剩 '+q.siteRemaining+' 篇。':'');
 }
-function quotaBar(){return S.quota?.limit?100*S.quota.remaining/S.quota.limit:0;}
-function ipQuotaLabel(){return S.quota?.limit?'每个 IP 每天最多 '+S.quota.limit+' 篇':'每日额度以服务端为准';}
+function quotaBar(){return S.quota?.limit&&S.quota.unlimited!==true?100*S.quota.remaining/S.quota.limit:0;}
+function ipQuotaLabel(){
+  if(S.quota?.unlimited===true)return S.quota.available?'站长无需等待，每次 1 篇。全站暂停时不可用。':'共享服务暂不可用。';
+  return S.quota?.limit?'站长预算有限，每个 IP 每天最多 '+S.quota.limit+' 篇，每 5 分钟可提交一篇，北京时间零点重置。':'每日额度以服务端为准。';
+}
 function paintQuota(){
   Account.paintQuota();
   document.querySelectorAll('[data-quota]').forEach(el=>{el.textContent=quotaLabel();});
   document.querySelectorAll('[data-qdetail]').forEach(el=>{el.textContent=quotaDetail();});
-  document.querySelectorAll('[data-qbar]').forEach(el=>{el.style.width=quotaBar()+'%';});
+  document.querySelectorAll('[data-qbar]').forEach(el=>{el.style.width=quotaBar()+'%';el.parentElement.hidden=S.quota?.unlimited===true;});
   document.querySelectorAll('[data-ip-limit]').forEach(el=>{el.textContent=ipQuotaLabel();});
   updateConfirmation();
 }
@@ -273,9 +292,6 @@ async function doSearch(direction='start',custom=null){
   if(custom){resetSearch();Object.assign(S.filters,custom);S.page='home';}
   const first=direction==='start',old=S.listing;
   if(!first&&(!old||S.searching||old.sample))return;
-  if(first&&looksLikeId(S.filters.query)){
-    S.input=S.filters.query;S.files=[];setPage('upload');return prepareLocal();
-  }
   if(first){
     const exact=searchSchools(S.filters.organization)[0];const v=simple(S.filters.organization);
     if(v&&exact&&schoolRank(exact,v)<0)chooseSchool(exact.id);
@@ -326,14 +342,19 @@ function toggleFavorite(p){
   if(!Account.loaded())return toast('正在确认账号状态，请稍后重试');
   const at=S.saved.findIndex(x=>x.ref===p.ref);
   if(at>=0)S.saved.splice(at,1);
-  else{if(S.saved.length>=150)return toast('收藏夹已满，请先导出并移除部分题录');S.saved.unshift({...p});}
+  else{
+    if(S.saved.length>=150)return toast('收藏夹已满，请先导出并移除部分题录');
+    // Verification expires with the server cache, not with the bookmark.
+    const {fullStatus,fullChars,fullFormat,...bookmark}=p;
+    S.saved.unshift(bookmark);
+  }
   storeLocal.put(Account.storage(LS.favorites),JSON.stringify(S.saved));render();
 }
 function selected(p){return S.selection.some(x=>x.ref===p.ref||p.doi&&p.doi===x.doi);}
 function selectPaper(p){
   if(!p)return;
   if(selected(p))S.selection=S.selection.filter(x=>x.ref!==p.ref&&(!p.doi||p.doi!==x.doi));
-  else if(S.selection.length>=50)return toast('一次最多选 50 篇，AI 每批最多 10 篇');
+  else if(S.selection.length>=50)return toast('一次最多选 50 篇，AI 每次 1 篇');
   else S.selection.push(p);
   render();
 }
@@ -364,9 +385,12 @@ function listExport(type,records){
   }
   const grid=[['题名','期刊','发表日期','文献类型','学科','作者（节选）','匹配作者与单位','DOI','PMID','OpenAlex','索引','开放获取','被引','原文链接','覆盖范围','AI 建议'],
     ...papers.map(p=>[p.title,p.journal,p.date||p.year,p.kind,p.field,p.authors,p.match,p.doi,p.pmid,p.openalex,p.source,p.oa?'是':'未标注',p.citedBy,p.url||p.links?.[0]?.url,p.note,p.aiReview?.question])];
+  if(papers.some(p=>p.vision)){
+    grid[0].push('图像助手（待核实）');
+    papers.forEach((p,i)=>grid[i+1].push(PaperReading.visionSummary(p.vision)?.lines.join(' ')||''));
+  }
   download('PaperLens-'+showDate()+'.csv','\ufeff'+grid.map(row=>row.map(csvCell).join(',')).join('\r\n'),'text/csv');
 }
-
 function looksLikeId(text) {
   return /(?:https?:\/\/|(?:^|\s|:)10\.\d{4,9}\/|^www\.|^\s*PMC\d+|^\s*PMID\s*[:：]|^\s*W\d{3,14}\b)/i.test(text || '');
 }
@@ -375,7 +399,6 @@ function fmtWhen(d) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}   ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 function newId() { return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
-
 /* ---------------------------------------------------------------- toast */
 let toastTimer = null;
 function toast(msg) {
@@ -385,7 +408,6 @@ function toast(msg) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), 3800);
 }
-
 /* --------------------------------------------------------------- dialogs */
 function closeDialog() {
   if(S.dialog?.submitting)return;
@@ -410,148 +432,100 @@ function finishTour() {
   S.doneTour = true;
   try { localStorage.setItem(LS.tour, '1'); } catch (_) { /* ignore */ }
 }
-
 function closeMenu(){S.menu=null;$('#menuLayer').innerHTML='';}
 function renderMenu(){closeMenu();}
 function openSettings(){
   if(S.busy)return toast('请先等本次复核结束');
   if(!Account.requireReview(openSettings))return;
-  S.dialog={type:'settings',mode:S.mode};renderOverlay();syncQuota();
-}
-function previewCount(files){
-  const dirs=new Set();let drafts=0,other=0;
-  for(const f of files){
-    const path=f.path.replace(/\\/g,'/'),bits=path.split('/');bits.pop();
-    if(bits.length>2){other++;continue;}
-    if(/\.(?:pdf|txt|md|markdown)$/i.test(path))drafts++;
-    else if(/\.(?:csv|tsv|xlsx|xlsm|png|jpg|jpeg|webp)$/i.test(path))dirs.add(bits.join('/'));
-    else other++;
-  }
-  return {count:drafts+dirs.size,other};
-}
-function openReview(args){
-  if(S.busy)return;
-  $('#toast').classList.remove('show');
-  if(!args.n)return openWarn('没有可用材料','请选择支持的文件或粘贴论文编号。');
-  if(args.n>50&&!args.local)return openWarn('请分批提交','一次至多复核 50 篇，AI 每批最多 10 篇。');
-  if(!Account.requireReview(()=>openReview(args)))return;
-  S.pending=args;
-  const mode=args.n>10||args.metadataOnly?'rules':S.mode;
-  S.dialog={type:'confirm',mode,autoPpt:S.autoPpt,save:Account.loaded()&&!args.local&&S.saveResult};renderOverlay();syncQuota();
-}
-function importIdentifiers(text,format) {
-  const seen=new Set();
-  const rows=/\.ris$/i.test(format)?text.split(/^\s*ER\s*-/im):/\.bib$/i.test(format)?text.split(/^\s*@\w+\s*\{/im):text.split(/\r?\n/);
-  for(const row of rows){
-    let raw=row;
-    if(/\.ris$/i.test(format)){
-      const doi=/^DO\s*-\s*(.+)$/im.exec(row);
-      raw=doi?.[1]||row.split('\n').filter(s=>/^(?:UR|AN|L[12])\s*-/i.test(s)).join(' ');
-    }else if(/\.bib$/i.test(format))raw=/\bdoi\s*=\s*["{]([^"}]+)/i.exec(row)?.[1]||/\burl\s*=\s*["{]([^"}]+)/i.exec(row)?.[1]||'';
-    const ids=raw.match(/10\.\d{4,9}\/[-._a-z0-9:;()+/]+/ig);
-    if(ids){
-      for(let v of ids){
-        v=v.replace(/[;.]+$/,'').toLowerCase();
-        if(v.endsWith(')')&&(v.match(/\)/g)||[]).length>(v.match(/\(/g)||[]).length)v=v.slice(0,-1);
-        seen.add(v);
-      }
-    }else{
-      for(const m of raw.matchAll(/\b(?:PMC\d{1,12}|PMID\s*[:：]\s*\d{1,12}|W\d{6,14})\b/gi))seen.add(m[0].replace(/\s+/g,'').replace('：',':').toUpperCase());
-      for(const m of raw.matchAll(/pubmed\.ncbi\.nlm\.nih\.gov\/(\d{1,12})\b/gi))seen.add('PMID:'+m[1]);
-    }
-    if(seen.size>50)throw Error('识别出超过 50 个标识，请拆成几份题录后分别导入。');
-  }
-  if(!seen.size)throw Error('没有读到 DOI、PMID、PMC 或 OpenAlex 作品编号。请检查题录格式或改为手动粘贴。');
-  return [...seen];
-}
-$('#idListInput').addEventListener('change',async e=>{
-  const file=e.target.files?.[0];e.target.value='';if(!file)return;
-  try{
-    if(file.size>3*1024*1024)throw Error('单份题录请控制在 3 MB 内。');
-    const ids=importIdentifiers(await file.text(),file.name);
-    S.input=ids.join('\n');S.files=[];S.page='upload';render();
-    toast('已提取 '+ids.length+' 个不同标识，请核对后提交');
-  }catch(err){openWarn('未能导入题录',err.message);}
-});
-function prepareLocal(files=S.files,label=''){
-  if(files.length){
-    const {count,other}=previewCount(files);
-    return openReview({n:count,local:true,files,label:label||files.length+' 个文件，按 '+count+' 组材料处理'+(other?'，另有 '+other+' 个不支持或层级太深':'')});
-  }
-  const text=S.input.trim();
-  if(!text)return document.getElementById('fileInput').click();
-  if(!looksLikeId(text))return doSearch('start',{query:text.slice(0,260)});
-  const n=new Set(text.replace(/;(?=\s*(?:10\.|https?:|PMID:|PMC\d|W\d))/ig,' ').replace(/\b(doi|pmid)\s*[:：]\s*/gi,'$1:').split(/[\s,，、；]+/).filter(Boolean)).size;
-  openReview({text,n,label:'按 DOI 或链接逐篇核对'});
-}
-function prepareSelected(items){
-  if(!items.length)return toast('至少选择 1 篇论文');
-  openReview({refs:items.map(p=>p.ref),n:items.length,label:items.length===1?items[0].title:'已选 '+items.length+' 篇，将自动合并重复标识',context:items});
-}
-function taskConstraint(d){
-  if(d.mode!=='rules'&&!canSendKey())return 'AI 复核需要 HTTPS 或本机地址。可改用免费规则复核。';
-  if(d.type!=='confirm')return '';
-  const n=S.pending.n;
-  if(S.pending.metadataOnly&&d.mode!=='rules')return '仅题录没有可核对的原始数据，请使用规则或上传原文。';
-  if(d.mode!=='rules'&&n>10)return 'AI 每批最多 10 篇。可减少选择或切换仅规则。';
-  if(d.mode!=='shared')return '';
-  const q=S.quota;
-  if(!q?.available)return '请选择个人 Key 或仅规则。';
-  if(n>q.remaining||q.siteRemaining!==null&&q.siteRemaining<n)return '本批超过剩余额度，可改用个人 Key 或仅规则。';
-  if(waitLeft())return '请等倒计时结束，也可以改用个人 Key 或仅规则。';
-  return '';
+  S.dialog={type:'settings',mode:S.mode==='personal'?'personal':'shared'};renderOverlay();syncQuota();
 }
 function updateConfirmation(){
   const d=S.dialog;
-  if(!d||!['settings','confirm'].includes(d.type))return;
-  const why=taskConstraint(d),button=$('#confirmMode'),msg=$('#modeWarning');
-  if(button)button.disabled=!!why||!!d.testing;
-  if(msg){msg.textContent=d.error||why;msg.hidden=!msg.textContent;}
+  if(d?.type!=='settings')return;
+  const button=$('#confirmMode'),msg=$('#modeWarning');
+  if(button)button.disabled=!!d.testing;
+  if(msg){msg.textContent=d.error||'';msg.hidden=!msg.textContent;}
 }
-function readKey(){
-  if(!canSendKey())throw Error('请使用 HTTPS 或本机地址。');
-  const v=$('#ownKey')?.value.trim()||personalKey;
-  if(!/^sk-[A-Za-z0-9_.-]{12,240}$/.test(v))throw Error('请先填写有效的七牛云 AI Key。');
-  return v;
+function apiTarget(){
+  return {protocol:$('#apiProtocol').value,apiBase:$('#apiBase').value.trim(),model:$('#apiModel').value.trim()};
+}
+function apiOrigin(base){
+  if(!/^https:\/\/[^/]/i.test(base)||/[\s\\?#]/.test(base)||/^https:\/\/[^/]*@/i.test(base)||base.length>2048)return '';
+  try{
+    const url=new URL(base);
+    return url.port&&Number(url.port)<1024?'':url.origin;
+  }catch{return '';}
+}
+function presetFor(target){
+  return apiPresets.find(p=>p.apiBase===target.apiBase&&p.protocol===target.protocol)?.id||'custom';
+}
+function sameEndpoint(a,b){
+  return a?.apiBase===b.apiBase&&a?.protocol===b.protocol;
+}
+function readPersonal(d){
+  if(!canSendKey()||!Account.user())throw Error('请通过 HTTPS 或本机地址登录。');
+  const target=apiTarget();
+  if(!apiOrigin(target.apiBase))throw Error('请填写公网 HTTPS 接口地址，不要包含账号、查询参数或片段。');
+  if(!target.model||target.model.length>200||!/^[-a-zA-Z0-9_.:+@~/]+$/.test(target.model))throw Error('请填写服务商提供的模型 ID，不要包含空格。');
+  const key=$('#ownKey').value.trim()||(!d.endpointChanged&&sameEndpoint(target,personalKey)?personalKey.key:'');
+  if(!/^[!-~]{8,2048}$/.test(key))throw Error('请填入当前接口的个人 Key，至少 8 个字符且不含空格。');
+  if(target.apiBase.includes(key)||target.model.includes(key))throw Error('密钥只能填入个人 Key 栏。');
+  return {...target,key};
+}
+function updateApiTarget(field){
+  const d=S.dialog;
+  if(d?.mode!=='personal'||!$('#ownKey'))return;
+  if(field?.id==='apiPreset'){
+    const preset=apiPresets.find(p=>p.id===field.value);
+    $('#apiProtocol').value=preset.protocol;
+    $('#apiBase').value=preset.apiBase;
+    $('#apiModel').value=preset.model;
+  }
+  const target=apiTarget(),origin=apiOrigin(target.apiBase),input=$('#ownKey');
+  if(d.target&&!sameEndpoint(target,d.target)){
+    input.value='';
+    d.endpointChanged=true;
+  }
+  d.target=target;
+  $('#apiPreset').value=presetFor(target);
+  const canReuse=!d.endpointChanged&&sameEndpoint(target,personalKey);
+  input.placeholder=canReuse?'本页已填写，留空继续使用':d.endpointChanged?'请填写此接口对应的 Key':'粘贴个人 API Key';
+  const label=$('#apiDestination');
+  const model=/^[-a-zA-Z0-9_.:+@~/]+$/.test(target.model)?target.model:'请填写模型 ID';
+  label.textContent=origin?'接收方  '+origin+'  ·  '+model:'请填写可信的公网 HTTPS 接口地址';
+  if(field){
+    d.error='';
+    $('#testStatus').textContent='';
+    updateConfirmation();
+  }
 }
 async function testSettings(){
   const d=S.dialog;
   const el=$('#testKey');
-  if(!d||d.testing||!el)return;
+  if(d?.mode!=='personal'||d.testing||!el||!Account.requireReview(openSettings))return;
+  const inputs=document.querySelectorAll('.api-fields input,.api-fields select,.mode-dialog .choice,.api-fields button');
+  const status=$('#testStatus');
   try{
-    const key=readKey();d.testing=true;d.error='';el.disabled=true;el.textContent='测试中…';updateConfirmation();
-    await api('test-model',{mode:'personal',key});
-    if(S.dialog===d)toast('已连通指定的 DeepSeek 1214 模型');
-  }catch(e){if(e.status===401)return Account.expired();d.error=e.message;}
-  finally{d.testing=false;el.disabled=false;el.textContent='测试连接';updateConfirmation();}
+    const config=readPersonal(d);
+    d.testing=true;d.error='';status.textContent='';el.textContent='测试中…';
+    inputs.forEach(input=>input.disabled=true);updateConfirmation();
+    await api('test-model',{mode:'personal',...config},AbortSignal.timeout(90000));
+    if(S.dialog===d)status.textContent='测试通过，可用此模型复核。';
+  }catch(e){
+    if(e.status===401)return Account.expired();
+    if(S.dialog===d)status.textContent=e.name==='TimeoutError'?'连接超时，未自动重试。':e.message;
+  }finally{
+    d.testing=false;inputs.forEach(input=>input.disabled=false);el.textContent='测试连接';updateConfirmation();
+  }
 }
-async function confirmMode(){
-  const d=S.dialog;if(!d||taskConstraint(d)||d.testing)return;
-  if(!Account.requireReview(()=>d.type==='settings'?openSettings():openReview(S.pending)))return;
+function confirmMode(){
+  const d=S.dialog;
+  if(!d||d.testing||!Account.user())return;
   try{
-    if(d.mode==='personal')personalKey=readKey();
-    else personalKey='';
-    S.mode=d.mode;S.modeChosen=true;
-    if(d.type==='settings'){closeDialog();render();return toast('复核方式已切换为'+modes[S.mode]);}
-    S.runMode=d.mode;S.autoPpt=d.autoPpt;S.record=Account.loaded()&&d.save;
-    S.returnPage=S.page;S.context=S.pending.context||null;
-    const payload={mode:d.mode,saveHistory:!!Account.user()&&S.record,...(d.mode==='personal'?{key:personalKey}:{})};
-    if(d.mode!=='rules'){
-      if(S.pending.reviewFocus?.trim())payload.reviewFocus=S.pending.reviewFocus.trim();
-      if(d.webSearch)payload.webSearch=true;
-    }
-    d.testing=true;updateConfirmation();
-    if(S.pending.local){
-      payload.source='local';payload.files=[];
-      for(const f of S.pending.files||S.files){
-        if(S.dialog!==d)return;
-        payload.files.push({path:f.path,data:await fileToBase64(f.file)});
-      }
-    }else if(S.pending.refs)payload.refs=S.pending.refs;
-    else payload.text=S.pending.text;
-    if(S.dialog!==d)return;
-    return startTask(S.pending.local?'/api/analyze':'/api/search',payload,'正在复核 '+S.pending.n+' 组材料');
-  }catch(e){d.testing=false;d.error=e.message;updateConfirmation();}
+    personalKey=d.mode==='personal'?readPersonal(d):'';
+    S.mode=d.mode;S.modeChosen=true;ReviewChat.revoke();closeDialog();render();
+    toast(S.mode==='personal'?'已选用个人接口':'已选用免费额度');
+  }catch(e){d.error=e.message;updateConfirmation();}
 }
 function runDemo(){
   if(S.busy)return;
@@ -574,14 +548,14 @@ function phaseHtml(){
   return names.map((n,i)=>`<span class="${steps[i]<=current?'on':''}">${steps[i+1]<=current||current===100?icon('check',14):String(i+1).padStart(2,'0')} ${n}</span>`).join('');
 }
 function renderProgress(){
-  const paid=S.runMode!=='rules';
+  const usage=S.jobTitle.startsWith('正在读取全文')?'现在可以随时停止。':S.runMode==='shared'?(S.quota?.unlimited===true?'已发送的请求可能产生费用。':'发出搜索或模型请求后停止，已用额度不会退回。'):S.runMode==='personal'?'已发送的模型请求可能由个人账户计费。':'';
   return `<div class="progress-wrap"><section class="progress-inner">
     <div class="mark-row">${mark(53)}</div>
     <h1 class="progress-title">${esc(S.jobTitle)}</h1>
     <div class="phase" id="stepInfo">${phaseHtml()}</div>
     <div class="progress-line"><span class="progress-text" id="progressText" role="status">${esc(S.progress.text)}</span><b id="progressPct">${S.progress.percent}%</b></div>
     <div class="progress-track" role="progressbar" aria-label="复核进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${S.progress.percent}"><div class="progress-bar" id="progressBar" style="width:${S.progress.percent}%"></div></div>
-    <p class="progress-help">已用 <b id="elapsed">0:00</b>　进度按完成的步骤更新。等全文或模型返回时会停留。${paid?'发出搜索或模型请求后停止，已用额度不会退回。':''}</p>
+    <p class="progress-help">已用 <b id="elapsed">0:00</b>　进度按完成的步骤更新。等全文或模型返回时会停留。${usage}</p>
     <div class="progress-stop"><button class="btn outline" data-action="stop-task">${icon('x',16)}停止复核</button></div>
   </section></div>`;
 }
@@ -596,57 +570,49 @@ function finishTask(result){
   }
   S.viewFilter=result.priority>0?'优先':result.hits>0?'全部线索':'论文';
   S.showCount=24;
-  if(S.pending?.fromChat)ReviewChat.completed(result);
+  if(result.paperCode&&!result.aiError)ReviewChat.completed();
   S.page='result';S.scrollReset=true;S.dialog=null;
   if(!result.aiError)S.pending=null;render();
-  Account.recorded(result);
-  if(S.autoPpt&&result.source!=='demo'&&result.items.length)exportPptx();
+  if(!result.fullTextUnavailable)Account.recorded(result);
+  if(S.autoPpt&&!result.fullTextUnavailable&&result.source!=='demo'&&result.items.length)exportPptx();
 }
 function tutorialHtml(){
-  return `<div class="dialog tour22" role="dialog" aria-modal="true" aria-label="第一次使用">
-    <div class="dialog-head"><div class="brand">${mark(29)} PaperLens</div>${cancelIcon()}</div>
-    <h2>从哪篇论文开始？</h2>
-    <button class="tour-option" data-action="tour-search">${icon('search',23)}<span><b>找学校、学院或导师</b><small>在论文广场或知网广场点「AI 分析」，把论文带到聊天栏。</small></span>${icon('right',18)}</button>
-    <button class="tour-option" data-action="tour-upload">${icon('paperclip',23)}<span><b>我有论文或数据</b><small>粘贴 DOI，或拖入 PDF、表格与图片。</small></span>${icon('right',18)}</button>
-    <button class="tour-option" data-action="tutorial-demo">${icon('play',23)}<span><b>先看一份示例报告</b><small>用合成数据复算 0.01 的差异，试着导出 PPT。</small></span>${icon('right',18)}</button>
-    <p class="dialog-meta">广场可自由浏览，注册登录后才能复核。共享 AI <span data-ip-limit>${ipQuotaLabel()}</span>，每 5 分钟可提交一批。仅规则复核不消耗 AI 额度。</p>
-    <div class="dialog-actions"><button data-action="finish-tour" class="btn primary large">进入论文广场 ${icon('arrow',16)}</button></div>
-  </div>`;
+  return '<section class="dialog tour22" role="dialog" aria-modal="true" aria-label="使用说明"><div class="dialog-head"><h2>如何复核一篇论文</h2>'+cancelIcon()+'</div>'+
+    '<ol class="desk-help"><li><b>到论文广场或知网广场选文。</b>核对作者和发表时间。点原文链接或“打开 PDF”，从出版方或学校图书馆下载获授权的全文。</li>'+
+    '<li><b>点“上传复核”。</b>系统带入本站地址码。也可复制卡片的 PL 地址码，再到“论文复核”粘贴。DOI 不能代替地址码。</li>'+
+    '<li><b>上传一份 PDF。</b>文件需有文字层、未加密且不超过 25 MB。请保留原文首页，系统需核对题名或 DOI。扫描件请先在本地识别文字。</li>'+
+    '<li><b>可选填 20 字以内的问题。</b>留空也会复核统计、图表与文字逻辑。选择免费额度或自己的 API，核对数据使用说明后点“开始复核”。</li>'+
+    '<li><b>核对原文，再导出 PPT。</b>展开逐项复算、图表清单和跨页对照，先看差异与未核实项。线索不能直接证明造假。</li></ol>'+
+    '<div class="dialog-actions"><button class="btn outline" id="replayGuide">跟随引导</button><button class="btn primary" data-action="tour-search">去论文广场</button></div></section>';
 }
-function keyLinks(){
-  const link=(url,label)=>`<a href="${url}" target="_blank" rel="noopener noreferrer">${label}${icon('arrow',13)}</a>`;
-  return `<div class="key-links">
-    <div>${link('https://www.qiniu.com/ai','七牛云 AI')}${link('https://developer.qiniu.com/products/aitokenapi/0-how-to-get-api-key','获取七牛云 Key')}</div>
-    <details><summary>其他平台的 Key 不通用</summary>
-      <p>以下平台仅供单独使用，本站无法使用它们的 Key。</p>
-      <div>${link('https://platform.deepseek.com/','DeepSeek 开放平台')}${link('https://help.aliyun.com/zh/model-studio/get-api-key','阿里云百炼')}${link('https://console.volcengine.com/ark/region%3Acn-beijing/docs/api-key','火山方舟')}</div>
-    </details>
+function personalFields(d){
+  const target=d.target||personalKey||apiPresets[0];
+  return `<div class="api-fields">
+    <div class="api-row">
+      <label>服务商预设<select id="apiPreset">${options(apiPresets.map(p=>[p.id,p.label]),presetFor(target))}</select></label>
+      <label>接口协议<select id="apiProtocol">${options(apiProtocols,target.protocol)}</select></label>
+    </div>
+    <label>接口地址<input id="apiBase" type="url" inputmode="url" value="${esc(target.apiBase)}" placeholder="https://api.example.com/v1" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="2048" aria-describedby="baseHint"></label>
+    <p id="baseHint" class="quiet">可填 HTTPS 基址或完整端点。更换地址或协议后，请重新填入 Key。</p>
+    <label>模型 ID<input id="apiModel" value="${esc(target.model)}" placeholder="按服务商提供的模型名称填写" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="200"></label>
+    <div class="api-key-title"><label for="ownKey">个人 API Key</label>${personalKey?'<button class="linkish" data-action="forget-key">清除已保存的 Key</button>':''}</div>
+    <input type="password" id="ownKey" autocomplete="new-password" spellcheck="false" autocapitalize="none" maxlength="2048" aria-describedby="apiDestination apiPrivacy">
+    <p class="api-destination" id="apiDestination" dir="ltr"></p>
+    <p class="quiet" id="apiPrivacy">本站临时转发 Key，刷新或退出即清除。测试会调用一次模型，可能收费。</p>
+    <div class="api-tools"><button class="btn outline" id="testKey" data-action="settings-test" aria-describedby="apiDestination apiPrivacy">测试连接</button>
+      <a href="https://platform.deepseek.com/top_up" target="_blank" rel="noopener noreferrer">DeepSeek 官方充值 ${icon('arrow',13)}</a></div>
+    <p id="testStatus" role="status"></p>
   </div>`;
 }
 function settingsHtml(d){
-  const pending=d.type==='confirm',n=S.pending?.n||0;
-  const desc={shared:'共享额度用完后，可用自己的七牛云 Key 继续 AI 复核，或使用免费规则。',personal:'仅支持独立的七牛云 AI Key，费用由个人账户承担。其他平台的 Key 不通用。',rules:'只运行服务器的规则检查，不调用模型。'};
-  return `<section class="dialog mode-dialog" role="dialog" aria-modal="true" aria-label="选择复核方式">
-    <div class="dialog-head"><h2 class="dialog-title">${pending?'复核 '+n+(S.pending.local?' 组材料':' 篇论文'):'复核设置'}</h2>${cancelIcon()}</div>
-    ${pending?`<div class="dialog-meta clipped">${esc(S.pending.label)}</div>`:''}
-    <div class="quota-box"><div class="quota-line"><b>共享额度</b><span data-qdetail>${esc(quotaDetail())}</span></div><div class="qtrack"><div data-qbar style="width:${quotaBar()}%"></div></div>
-    <div class="quiet">站长预算有限，<span data-ip-limit>${ipQuotaLabel()}</span>，每 5 分钟可提交一批。校园网可能共用同一 IP，北京时间零点重置。</div></div>
-    <div class="mode-choices">${Object.entries(modes).map(([k,v])=>`<button data-action="set-mode" ${pending&&S.pending.metadataOnly&&k!=='rules'?'disabled':''} class="choice ${d.mode===k?'picked':''}" data-value="${k}" aria-pressed="${d.mode===k}">${icon(k==='personal'?'key':k==='rules'?'doc':'star',16)}${v}</button>`).join('')}</div>
-    <p class="desc">${pending&&S.pending.metadataOnly?'仅有题录，按规则检查，不调用模型。要核对正文数据，请上传论文或表格。':esc(desc[d.mode])}</p>
-    ${pending&&S.pending.reviewFocus?'<div class="focus-line">'+(d.mode==='rules'?'仅规则时不处理提问':'本次提问')+'　'+esc(S.pending.reviewFocus)+'</div>':''}
-    ${pending&&d.mode!=='rules'?'<label class="web-option"><input type="checkbox" id="webSearch" '+(d.webSearch?'checked':'')+'> 联网查方法与规范</label><p class="quiet">仅搜索相关方法关键词，每批最多 1 次。七牛云搜索可能另收费，使用当前所选 Key。</p>':''}
-    ${d.mode==='personal'&&canSendKey()?`
-    <div class="keyline"><input type="password" id="ownKey" autocomplete="new-password" spellcheck="false" maxlength="245" aria-label="个人七牛云 API Key" placeholder="${personalKey?'已填入本页，留空继续使用':'七牛云 API Key'}"><button class="btn outline" id="testKey" data-action="settings-test">测试连接</button></div>
-    <p class="quiet">测试连接会调用一次模型，可能产生费用。Key 经本站转发，仅在本页临时使用，刷新或退出即清除。${personalKey?'<button class="linkish" data-action="forget-key">立即清除</button>':''}</p>${keyLinks()}`:''}
-    ${d.mode!=='rules'?`<div class="scope-info">固定使用七牛云 DeepSeek V4.1 Flash 1214。向模型发送提问、公开题录、摘要节选、检查范围、每篇最多 3 条线索及所选检索结果。上传材料不发送原件。${pending?'发出首次搜索或模型请求后，即使超时或取消也会占用额度。':''}</div>`:''}
-    ${pending?`<div class="auto-set"><label><input type="checkbox" id="autoPpt" ${d.autoPpt?'checked':''}>完成后自动下载 PPT</label><label><input type="checkbox" id="saveResult" ${d.save?'checked':''} ${Account.loaded()?'':'disabled'}>保存摘要到账号（最近 10 条）</label></div>
-    ${Account.user()?'<p class="quiet">账号摘要保存时间、公开题名或材料类型和复核统计。关闭摘要后，管理员仍可查看各模式用量与最近活动时间。完整报告请自行导出。</p>':''}
-    ${S.pending.local?'<p class="quiet">文件将上传本站处理，原文件不写入磁盘。请先移除个人隐私和未获授权的数据。</p>':''}`:''}
+  return `<section class="dialog mode-dialog" role="dialog" aria-modal="true" aria-label="复核方式">
+    <div class="dialog-head"><h2 class="dialog-title">复核方式</h2>${cancelIcon()}</div>
+    <div class="desk-choice"><button data-action="set-mode" data-value="shared" aria-pressed="${d.mode==='shared'}">免费额度</button><button data-action="set-mode" data-value="personal" aria-pressed="${d.mode==='personal'}">自带 API Key</button></div>
+    ${d.mode==='personal'?personalFields(d):`<p class="desc" data-qdetail>${esc(quotaDetail())}</p><p class="quiet" data-ip-limit>${esc(ipQuotaLabel())}</p>`}
     <div id="modeWarning" role="status" class="inline-error" hidden></div>
-    <div class="dialog-actions"><button class="btn" data-action="close-dialog">取消</button><button id="confirmMode" class="btn primary large" data-action="confirm-mode">${pending?(d.mode==='shared'?'开始复核 · 最多 '+n+' 篇':d.mode==='personal'?'使用个人 Key 复核':'开始规则复核'):'保存设置'}${icon('arrow',15)}</button></div>
+    <div class="dialog-actions"><button class="btn" data-action="close-dialog">取消</button><button id="confirmMode" class="btn primary" data-action="confirm-mode">保存设置</button></div>
   </section>`;
 }
-
 function setPage(page) {
   if(S.busy)return; S.dialog=null;
   S.page = page;
@@ -666,7 +632,6 @@ function loadBootstrap() {
     if (S.page === 'methods') render();
   });
 }
-
 /* --------------------------------------------------------------- history */
 function openHistoryEntry(id) {
   const entry = S.history.find((e) => e.id === id);
@@ -682,7 +647,6 @@ function openHistoryEntry(id) {
   S.scrollReset = true;
   render();
 }
-
 /* --------------------------------------------------------------- tasks */
 async function fileToBase64(file) {
   return new Promise((resolve, reject) => {
@@ -696,7 +660,6 @@ async function fileToBase64(file) {
     reader.readAsDataURL(file);
   });
 }
-
 async function startTask(url, payload, title) {
   S.started=Date.now();S.busy = true;
   S.jobTitle = title;
@@ -709,7 +672,7 @@ async function startTask(url, payload, title) {
   render();
   try {
     const res = await fetch(url, {
-      method: 'POST', referrerPolicy:'same-origin', headers: { 'Content-Type': 'application/json' },
+      method: 'POST', referrerPolicy:'same-origin', redirect:'error', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload), signal: S.abort.signal,
     });
     if (res.status===401)return Account.expired();
@@ -736,6 +699,8 @@ async function startTask(url, payload, title) {
         if (msg.type === 'progress') {
           S.progress = { percent: Math.max(0, Math.min(100, Number(msg.percent) || 0)), text: msg.text || '' };
           updateProgressDom();
+        } else if(msg.type==='full-preview'){
+          return ReviewChat.continueReview(msg);
         } else if (msg.type === 'result') {
           gotResult = true;
           finishTask(msg.result);
@@ -755,26 +720,10 @@ async function startTask(url, payload, title) {
     S.page = S.returnPage||'home';
     render();syncQuota();
     if (aborted) { toast('已停止任务'); return; }
-    if(S.pending&&S.runMode==='shared'&&/额度|个人 Key|共享/.test(String(err.message))){S.dialog={type:'confirm',mode:'shared',save:S.record,autoPpt:S.autoPpt,error:err.message};renderOverlay();return;}
     openWarn('未能完成复核', String((err && err.message) || err || '操作未完成，请稍后重试。'));
   }
 }
-
-function attachFiles(list) {
-  if(S.page==='chat'&&!S.busy)return ReviewChat.attach(list);
-  if (S.busy) return;
-  if (!list || !list.length) return;
-  if (list.length > 100) { toast('一次最多选择 100 个文件，请分批导入'); return; }
-  const total = list.reduce((n, f) => n + (f.file ? f.file.size : 0), 0);
-  if (total > 25 * 1024 * 1024) { toast('公网版单次上传请控制在 25 MB 内，可分批导入'); return; }
-  S.files = list;
-  S.page = 'upload';
-  S.dialog = null;
-  S.menu = null;
-  render();
-}
-
-/* --------------------------------------------------------------- export */
+function attachFiles(files){if(files.length&&!S.busy)ReviewChat.attach(files);}
 function detailText(h) {
   const loc = String(h.location || '').startsWith(h.paper + ' · ') ? h.location : h.paper + '  ' + h.location;
   return [h.id + '  ' + h.title, loc, h.detail, h.review].filter((x) => x && String(x).trim()).join('\n');
@@ -793,7 +742,15 @@ function briefReport(report) {
   if (report.model) lines.push(report.model);
   lines.push('', '## 材料与覆盖范围', '');
   for (const p of report.items || []) lines.push(`- ${p.paper}  ${p.title}  ${p.doi || ''}  ${p.note || ''}`);
-  for(const p of report.items||[]){if(p.aiReview)lines.push('- '+p.paper+' · AI 建议 '+[p.aiReview.scope,p.aiReview.alternative,p.aiReview.question].join(' '));}
+  for(const p of report.items||[]){
+    for(const [title,note,rows] of verificationRows(p)){
+      lines.push('', '### '+title, note, '');
+      for(const [head,body] of rows)lines.push('- '+head+'　'+body);
+    }
+    if(p.aiReview)lines.push('- '+p.paper+' · AI 建议 '+[p.aiReview.scope,p.aiReview.alternative,p.aiReview.question].join(' '));
+    const vision=PaperReading.visionSummary(p.vision);
+    if(vision)lines.push('- '+p.paper+' · '+vision.lines.join('\n  '));
+  }
   lines.push('', '## 复核线索', '');
   for (const h of report.findings || []) {
     lines.push('### ' + detailText(h).replace(/\n/g, '\n\n'));
@@ -850,7 +807,6 @@ async function exportPptx() {
     openWarn('PPT 导出失败', String((e && e.message) || e || '请稍后重试。'));
   }
 }
-
 function paperPayload(paper) {
   const p = (S.report && S.report.items || []).find((x) => x.paper === paper) || {};
   return {
@@ -859,7 +815,6 @@ function paperPayload(paper) {
     abstract: p.abstract || '',
   };
 }
-
 async function openRelated(paper) {
   if(!Account.requireReview())return;
   const payloadPaper = paperPayload(paper);
@@ -890,7 +845,6 @@ async function openRelated(paper) {
   }
   renderOverlay();
 }
-
 async function copyText(text, okMsg) {
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -908,7 +862,6 @@ async function copyText(text, okMsg) {
     toast(okMsg || '已复制');
   } catch (_) { toast('复制失败，请手动选择文本'); }
 }
-
 /* --------------------------------------------------------------- render */
 function render() {
   document.documentElement.dataset.theme = S.theme;
@@ -919,8 +872,7 @@ function render() {
   if(S._lastPage==='home'&&(S.page!=='home'||S.busy)&&$('.plaza-scroll'))S.feedOffset=$('.plaza-scroll').scrollTop;
   S.scrollReset = false;
   const app = document.getElementById('app');
-  const dock=!S.busy&&(S.page==='cnki'||(['home','saved'].includes(S.page)&&!S.batch&&!S.selection.length));
-  app.innerHTML = `<div class="shell ${S.collapsed ? 'collapsed' : ''}">${renderRail()}<div class="main">${renderTopbar()}<div class="body">${renderBody()}${dock?ReviewChat.dock():''}</div></div></div>`;
+  app.innerHTML = `<div class="shell ${S.collapsed ? 'collapsed' : ''}">${renderRail()}<div class="main">${renderTopbar()}<div class="body">${renderBody()}</div></div></div>`;
   renderMenu();
   renderOverlay();paintQuota();
   if (samePage && prevScroll) {
@@ -943,9 +895,8 @@ function render() {
     if (ta && S._focusInput) { ta.focus(); S._focusInput = false; }
   }
 }
-
 function renderTopbar(){
-  const small=S.page==='chat'?'AI 数据分析':S.page==='cnki'?'知网广场':S.page==='saved'?'收藏夹':S.page==='upload'?'导入复核':S.page==='result'?'复核报告':S.page==='methods'?'方法库':S.page==='history'?'复核记录':'论文广场';
+  const small=S.page==='chat'?'论文复核':S.page==='cnki'?'知网广场':S.page==='saved'?'收藏夹':S.page==='upload'?'导入复核':S.page==='result'?'复核报告':S.page==='methods'?'方法库':S.page==='history'?'复核记录':'论文广场';
   return `<div class="topbar"><button class="mobile-logo" data-action="plaza" aria-label="论文广场">${mark(24)} PaperLens</button>
     <span class="crumb">${S.page==='home'?'':small}</span><span class="flex-spacer"></span>
     ${S.page==='home'&&!S.doneTour&&!S.busy?`<div class="first-hint"><button class="flat-btn" data-action="open-tutorial">${icon('help',15)} 初次使用</button><button data-action="dismiss-hint" aria-label="不再提示">${icon('x',13)}</button></div>`:''}
@@ -955,12 +906,12 @@ function renderTopbar(){
     <button class="top-btn mobile-help" data-action="open-tutorial" aria-label="帮助">${icon('help',19)}</button>${Account.button()}</div>`;
 }
 function renderRail(){
-  const short={home:'广场',cnki:'知网',chat:'AI 分析',upload:'导入',saved:'收藏',history:'记录',methods:'方法'};
+  const short={home:'广场',cnki:'知网',chat:'复核',upload:'导入',saved:'收藏',history:'记录',methods:'方法'};
   const nav=(name,i,action,page)=>`<button class="nav-item ${S.page===page?'active':''}" data-action="${action}" aria-label="${name}" title="${name}" ${S.page===page?'aria-current="page"':''}>${icon(i,19)}<span class="label" data-short="${short[page]||name}">${name}</span></button>`;
   return `<aside class="rail"><div class="rail-head">
     ${S.collapsed?'':`<button class="brand" data-action="plaza">${mark(28)}<span>PaperLens</span></button>`}
     <button class="rail-toggle" data-action="toggle-rail" aria-label="切换侧栏">${icon('side',18)}</button></div>
-    <nav class="rail-nav">${nav('论文广场','globe','plaza','home')}${nav('知网广场','doc','nav-cnki','cnki')}${nav('AI 数据分析','star','nav-chat','chat')}${nav('导入复核','paperclip','upload','upload')}${nav('收藏夹','bookmark','saved','saved')}${nav('复核记录','history','nav-history','history')}${nav('方法库','book','nav-methods','methods')}</nav>
+    <nav class="rail-nav">${nav('论文广场','globe','plaza','home')}${nav('知网广场','doc','nav-cnki','cnki')}${nav('论文复核','star','nav-chat','chat')}${nav('收藏夹','bookmark','saved','saved')}${nav('复核记录','history','nav-history','history')}${nav('方法库','book','nav-methods','methods')}</nav>
     <div class="rail-recent">
       ${S.report?`<button class="recent-item ${S.page==='result'?'active':''}" data-action="current-report">${icon('doc',15)} 当前报告</button>`:''}
       ${S.history.length?'<div class="rail-label">最近复核</div>':''}
@@ -975,7 +926,6 @@ function renderBody(){
   if(S.page==='history')return renderHistory();
   if(S.page==='methods')return renderMethods();
   if(S.page==='saved')return renderSaved();
-  if(S.page==='upload')return renderUpload();
   if(S.page==='result'&&S.report)return renderResults();
   return renderHome();
 }
@@ -1040,60 +990,13 @@ function searchFields(){
     </div>
   </section>`;
 }
-
 function journalOptions(list){
   return list.map(x=>{
     const title=typeof x==='string'?x:x.name;
     return `<button class="school-option" role="option" data-action="pick-journal" data-title="${esc(title)}" data-value="${esc(x.issn||title)}"><span>${esc(title)}${x.issn?`<small>ISSN ${esc(x.issn)}</small>`:''}</span></button>`;
   }).join('')||'<div class="suggest-empty">可直接输入期刊全名或 ISSN。</div>';
 }
-function listCard(p,i){
-  const on=selected(p),saved=S.saved.some(q=>q.ref===p.ref);
-  const feed=S.page==='home',opened=S.expanded.has(p.ref);
-  const chip=(action,id,label)=>id&&feed?`<button class="paper-chip" data-action="${action}" data-value="${esc(id)}">${esc(label)}</button>`:label?`<span>${esc(label)}</span>`:'';
-  return `<article class="result-row ${on?'chosen':''}" data-ref="${esc(p.ref)}">
-    ${!feed||S.batch?`<button class="pick-box" data-action="toggle-paper" aria-pressed="${on}" data-index="${i}" aria-label="选择 ${esc(p.title)}">${on?icon('check',14,2.5):''}</button>`:''}
-    <div class="entry-main">
-    <div class="entry-line">
-      <strong>${esc(p.journal)}</strong>
-      ${!feed||currentFilter().sort!=='new'?`<span>${esc(p.date||p.year)}</span>`:''}
-      ${chip('type',p.kindId,p.kind)}
-      ${p.fieldId?chip('field',p.fieldId,shortFields[p.fieldId]||p.field):''}
-      ${p.oa?'<span class="open-badge">开放获取</span>':''}${p.retracted?'<span class="open-badge">索引标记撤稿，需核对</span>':''}
-    </div>
-    <a class="entry-title" href="${safeUrl(p.url)}" target="_blank" rel="noopener noreferrer"><span data-paper="${i}" data-part="title">${esc(p.title)}</span> ${icon('arrow',15)}</a>
-    ${p.authors?`<div class="author-list">${esc(p.authors)}</div>`:''}
-    ${p.match?`<div class="aff-note"><b>匹配署名</b> ${esc(p.match)} ${p.orcid?`<a rel="noreferrer" target="_blank" href="https://orcid.org/${esc(p.orcid)}">ORCID</a>`:''}</div>`:''}
-    <div class="abstract-text" id="abstract-${i}" ${opened?'':'hidden'}><span data-paper="${i}" data-part="abstract">${esc(p.abstract)}</span><div>${esc(p.doi)}</div></div>
-    <div class="paper-tools">
-      ${p.abstract?`<button data-action="show-abstract" class="flat-btn" aria-expanded="${opened}" aria-controls="abstract-${i}" data-index="${i}">${opened?'收起 '+icon('up',14):'看摘要 '+icon('down',14)}</button>`:''}
-        <button class="flat-btn copy-link" data-action="copy-paper-link" data-index="${i}" title="复制链接">${icon('copy',13)} 复制链接</button>
-      ${p.orcid?`<button class="flat-btn" data-action="trace-author" data-index="${i}">查这位作者</button>`:''}
-      ${p.citedBy?`<span class="cite-number">被引 ${num(p.citedBy)}</span>`:''}
-      <span class="flex-spacer"></span>
-      <button data-action="single" data-index="${i}" class="btn outline mini">AI 分析 ${icon('arrow',13)}</button>
-    </div>
-    </div>
-    <button class="bookmark-btn ${saved?'kept':''}" data-action="keep" data-index="${i}" aria-label="${saved?'移出收藏':'收藏此文'}" title="${saved?'移出收藏':'收藏此文'}" aria-pressed="${saved}">${icon('bookmark',19)}</button>
-  </article>`;
-}
-
-function listingBar(){
-  const rows=listRows(),all=rows.length&&rows.every(selected);
-  if(!rows.length)return '';
-  return `<div class="batch-controls"><button class="flat-btn" data-action="select-page">${icon('box',16)} ${all?'取消本页':'全选本页'}</button>
-  <button data-action="choose-top" class="flat-btn">选前 <span>${Math.min(5,rows.length)}</span> 篇</button>
-  <div class="flex-spacer"></div><button data-action="citations" class="flat-btn">${icon('save',15)}导出题录</button></div>`;
-}
-function selectionDock(){
-  const n=S.selection.length;
-  if(!n)return '';
-  return `<div class="batch-holder"><div class="batch-dock"><button class="flat-btn" data-action="basket">已选 <b>${n}</b> 篇 ${icon('up',15)}</button>
-    <button data-action="clear-selection" class="flat-btn">清空</button>
-    <span class="flex-spacer"></span>
-    <button class="btn outline dock-export" data-action="citations">导出题录</button>
-    <button class="btn primary" data-action="review-selected">${n>1?'批量复核':'开始复核'} ${icon('arrow',15)}</button></div></div>`;
-}
+function selectionDock(){return '';}
 const mainKinds=['article','review','preprint','conference-paper','dissertation'];
 const shortFields={'13':'生化与分子生物学','20':'经济与金融','30':'药理与药剂学'};
 const nameFor=(type,id)=>S.dir?.[type]?.find(x=>x.id===id)?.name||'';
@@ -1148,7 +1051,7 @@ function campusWall(d){
     <input id="wallSearch" type="search" autocomplete="off" aria-label="搜索学校" placeholder="校名、简称、拼音" value="${esc(d.term||'')}"></div>
     <div class="wall-count"><span id="wallCount"></span><button data-action="catalog" class="linkish">查找其他高校 ${icon('right',14)}</button></div>
     <div class="wall-cells" id="wallCells"></div>
-    <p class="quiet">985、211 沿用历史项目名单。两地独立办学的高校分列。双一流依据第二轮建设名单。当前为部分高校目录。</p>
+    <p class="quiet">985、211 沿用历史项目名单。两地独立办学的高校分列。双一流依据第二轮建设名单。</p>
   </section>`;
 }
 function drawWall(){
@@ -1176,52 +1079,9 @@ function compactFields(){
   const f=currentFilter();
   return `<div class="field-pick">${moreChoice('field',f.field,shortFields[f.field]||nameFor('fields',f.field)||'全部学科')}</div>`;
 }
-const coverResults=new Map();
-const waitingCovers=new Set();
-let loadingCovers=0;
-function loadMoreCovers(){
-  if(loadingCovers>=2)return;
-  const node=waitingCovers.values().next().value;
-  if(!node)return;
-  waitingCovers.delete(node);
-  if(!node.isConnected||node.getAttribute('src'))return loadMoreCovers();
-  loadingCovers++;
-  const release=()=>{loadingCovers--;loadMoreCovers();};
-  node.addEventListener('load',release,{once:true});node.addEventListener('error',release,{once:true});
-  node.src=node.dataset.plPreview;
-}
-const coverWatch=typeof IntersectionObserver==='function'?new IntersectionObserver(changes=>{
-  for(const e of changes){
-    if(e.isIntersecting){waitingCovers.add(e.target);coverWatch.unobserve(e.target);}
-  }
-  loadMoreCovers();loadMoreCovers();
-},{rootMargin:'100px'}):null;
-function observeCovers(){
-  PaperZH.refresh();
-  coverWatch?.disconnect();
-  for(const node of document.querySelectorAll('img[data-pl-preview]:not([src])')){
-    if(coverWatch)coverWatch.observe(node);else waitingCovers.add(node);
-  }
-  if(!coverWatch)loadMoreCovers();
-}
-function markImage(e){
-  const img=e.target;
-  if(!img.matches?.('img.original-cover'))return;
-  const ok=e.type==='load'&&img.naturalWidth>0;
-  const frame=img.closest('.paper-sheet');
-  if(!frame)return;
-  if(coverResults.size>=500)coverResults.delete(coverResults.keys().next().value);
-  coverResults.set(img.getAttribute('src'),ok);
-  frame.classList.toggle('is-original',ok);
-  const desc=frame.closest('.preview-layout')?.querySelector('.preview-credit');
-  if(desc)desc.textContent=ok?'开放版本 · PDF 首页':'题名封面 · 未取得可核对的 PDF 首页';
-}
-document.addEventListener('load',markImage,true);
-document.addEventListener('error',markImage,true);
-function paperSheet(p,large=false){
-  const source=/^\/api\/cover\/W\d{1,16}\.png$/.test(p.cover||'')?p.cover:'';
-  const known=coverResults.get(source);
-  const pic=source&&known!==false?`<img class="original-cover" ${large||known||p.coverReady?`src="${esc(source)}" loading="${large?'eager':'lazy'}"`:`data-pl-preview="${esc(source)}"`} alt="开放版本 PDF 首页" decoding="async">`:'';
+function observeCovers(){PaperZH.refresh();}
+function paperSheet(p){
+  const pic='',known=false;
   const hue=['azure','oxide','pine','cobalt','berry','indigo'][Number((p.ref||'').replace(/\D/g,'').slice(-3)||1)%6];
   return `<span class="paper-sheet ${hue} ${known?'is-original':''}">
     <span class="title-cover" aria-label="按题录排版的封面">
@@ -1230,6 +1090,12 @@ function paperSheet(p,large=false){
       <span class="cover-watermark">${badge(p.campusId)}</span>
       <span class="cover-origin">${esc(p.date||p.year)} · 题名封面</span>
     </span>${pic}</span>`;
+}
+function fullBadge(p){
+  return p.oa?'<span class="unverified-paper">开放获取</span>':'';
+}
+function reviewButton(p,i,large=false){
+  return ReviewChat.downloadLink(p)+'<button class="btn primary '+(large?'':'mini')+'" data-action="single" data-index="'+i+'" '+(p.code?'':'disabled')+'>上传复核 '+icon('arrow',14)+'</button>';
 }
 function campusCard(p,i){
   const active=selected(p),starred=S.saved.some(v=>v.ref===p.ref);
@@ -1248,18 +1114,19 @@ function campusCard(p,i){
       </div>
       <a class="entry-title card-title" data-paper="${i}" data-part="title" href="${safeUrl(p.url)}" rel="noopener noreferrer" target="_blank" title="${esc(p.title)}">${esc(p.title)}</a>
       <div class="card-journal" title="${esc(p.journal)}">${esc(p.journal)}</div>
+      ${ReviewChat.facts(p)}
       <div class="card-tags">
         ${currentFilter().sort==='new'?'':`<span>${esc(p.date||p.year)}</span>`}
         <button class="kind-chip" data-action="type" data-value="${esc(p.kindId)}">${esc(type)}</button>
         ${p.fieldId?`<button class="topic-chip" data-action="field" data-value="${esc(p.fieldId)}">${esc(sub)}</button>`:''}
-        ${p.retracted?'<span>索引标记撤稿</span>':p.oa?'<span>开放获取</span>':''}
+        ${p.retracted?'<span>索引标记撤稿</span>':''}${fullBadge(p)}
         ${p.citedBy?`<span>被引 ${num(p.citedBy)}</span>`:''}
       </div>
       ${matched&&p.match?`<div class="matched-author" title="${esc(p.match)}">${esc(p.match)}</div>`:''}
       <div class="mini-tools">
         <button class="flat-btn" data-action="preview-paper" data-index="${i}">${p.abstract?'看摘要':'详情'} ${icon('right',13)}</button>
         <button class="flat-btn copy-link" data-action="copy-paper-link" data-index="${i}" title="复制链接">${icon('copy',13)} 复制链接</button>
-        <span class="flex-spacer"></span><button class="btn outline mini" data-action="single" data-index="${i}">AI 分析 ${icon('arrow',14)}</button>
+        <span class="flex-spacer"></span>${reviewButton(p,i)}
       </div>
     </div>
   </article>`;
@@ -1267,16 +1134,16 @@ function campusCard(p,i){
 function paperPreview(d){
   const p=d.paper;
   if(!p)return '';
-  const tag=coverResults.get(p.cover);
+  const tag=false;
   return `<section class="dialog preview-dialog" role="dialog" aria-modal="true" aria-label="论文详情">
     <div class="dialog-head"><h2 class="dialog-title">论文详情</h2>${cancelIcon()}</div>
     <div class="preview-layout">
-      <div class="preview-page">${paperSheet(p,true)}<div class="preview-credit">${tag?'开放版本 · PDF 首页':p.cover&&tag!==false?'正在核对公开首页…':'题名封面 · 未取得可核对的 PDF 首页'}</div></div>
+      <div class="preview-page">${paperSheet(p,true)}<div class="preview-credit">${tag?'开放版本 · PDF 首页':p.cover&&tag!==false?'正在核对公开首页…':'根据公开题录排版'}</div></div>
       <div class="preview-content">
        ${PaperZH.mode()!=='original'?`<div class="read-note"><span data-zh-status></span><button class="flat-btn" data-action="switch-original">${d.original?'看译文':'看原文'}</button></div>`:''}
-       <div class="preview-meta">${esc([p.kind,p.date,p.fieldId?p.field:''].filter(Boolean).join(' · '))}</div>
+       <div class="preview-meta">${esc([p.kind,p.date,p.fieldId?p.field:''].filter(Boolean).join(' · '))} ${fullBadge(p)}</div>
        <h3 data-paper="${d.index}" data-part="title">${esc(p.title)}</h3>
-       <b>${esc(p.journal)}</b><div class="preview-author">${esc(p.authors)}</div>
+       <b>${esc(p.journal)}</b>${ReviewChat.facts(p,true)}
        <div class="preview-campuses">${(p.campuses||[]).map(x=>`<button data-action="pick-campus" data-id="${esc(x.id)}">${badge(x.id)}${esc(x.name)}</button>`).join('')}</div>
        ${p.match?`<p class="quiet">匹配署名　${esc(p.match)}</p>`:''}
        ${p.retracted?'<p>索引标记了撤稿，请核实出版方的声明。</p>':''}
@@ -1286,13 +1153,12 @@ function paperPreview(d){
     </div>
     <div class="dialog-actions">
       <a class="btn outline" href="${safeUrl(p.url)}" target="_blank" rel="noreferrer">原文 ${icon('arrow',14)}</a>
-      ${p.oa&&p.pdfUrl?`<a class="btn outline" href="${safeUrl(p.pdfUrl)}" target="_blank" rel="noreferrer">PDF ${icon('arrow',14)}</a>`:''}
+
       <button class="btn outline" data-action="copy-paper-link" data-index="${d.index}">${icon('copy',14)} 复制链接</button>
-      <button class="btn primary" data-action="single" data-index="${d.index}">AI 分析 ${icon('arrow',15)}</button>
+      ${reviewButton(p,d.index,true)}
     </div>
   </section>`;
 }
-
 function typeNavigation(){
   const f=currentFilter(),kind=f.kind;
   const kinds=[{id:'',name:'全部'},...(S.dir?.kinds||[]).filter(x=>mainKinds.includes(x.id))];
@@ -1301,7 +1167,6 @@ function typeNavigation(){
     </div><span class="kind-tab more-kind" data-selected="${!!kind&&!mainKinds.includes(kind)}">${moreChoice('kind',kind,kind&&!mainKinds.includes(kind)?nameFor('kinds',kind):'更多')}</span>
     ${compactFields()}<label class="sort-choice">${icon('sort',16)} <select id="sortFeed" aria-label="排序方式" data-switch="sort">${options([['new','最新发表'],['cited','被引次数'],['relevance','相关程度']],f.sort)}</select></label></nav>`;
 }
-
 function appliedFilters(){
   const f=currentFilter();
   const list=[['schoolId',schoolName(f)],['department',f.department],['author',f.author],['journal',f.journal],['country',nameFor('countries',f.country)],
@@ -1346,21 +1211,22 @@ function renderListing(){
       ${pending}<span class="flex-spacer"></span>
       <button class="flat-btn layout-button" data-action="layout" title="${S.layout==='list'?'切换双列':'切换单列'}" aria-label="${S.layout==='list'?'切换双列':'切换单列'}">${icon(S.layout==='list'?'grid':'multi',15)}</button>
       <button class="flat-btn" data-action="refresh-feed" title="更新列表" aria-label="更新列表" ${S.searching?'disabled':''}>${icon('refresh',15)}</button>
-      ${d.items.length?`<button class="flat-btn batch-switch" data-action="batch" aria-pressed="${S.batch}">${icon('multi',16)} ${S.batch?'退出多选':'批量选择'}</button>`:''}
     </div>
     ${d.notice?`<p class="quiet">${esc(d.notice)}</p>`:''}
     ${(f.author||f.department)&&d.reviewed?`<div class="query-hint">已核对本页 ${d.scanned} 条候选的署名。姓名可能相同，请结合单位与 ORCID 确认。</div>`:''}
     ${!browse&&d.hints?.length?`<div class="query-hint">${esc(d.hints.join(' · '))}</div>`:''}
-    ${S.batch?listingBar():''}
     <div class="feed-papers cn-shelf ${S.layout}">${d.items.length?feedEntries(d):empty}</div>
     ${browse?`<div class="paging">${d.more?`<button class="btn outline" data-action="next-page" ${S.searching?'disabled':''}>${S.searching?'正在加载…':'加载更多论文'} ${icon('down',15)}</button>`:d.sample||!d.items.length?'':d.page>=100?'已到浏览上限，可按日期继续检索':'已看完符合条件的论文'}<button class="flat-btn" data-action="to-top">回到顶部 ${icon('up',15)}</button></div>`:
       d.more||d.page>1?`<div class="paging"><button class="btn outline" data-action="prev-page" ${S.searching||d.page<=1?'disabled':''}>上一页</button>第 ${d.page} 页<button class="btn outline" data-action="next-page" ${S.searching||!d.more?'disabled':''}>下一页</button></div>`:''}`;
 }
+// Keep the verified collection independent of the reader's search, filters
+// and page cursor. Pause polling while a dialog owns the current selection.
 function renderHome(){
   return `<div class="plaza-wrap"><div class="page-scroll plaza-scroll">
     <main class="plaza plaza-live">
       ${S.dirError?'<div class="action-note">目录未加载，可直接输入英文单位。<button class="linkish" data-action="retry-dir">重新加载</button></div>':''}
       ${searchFields()}
+      ${ReviewChat.guide()}
       ${S.advanced?'':campusStrip()}
       <section class="stream-col" aria-label="论文列表">
         ${typeNavigation()}${S.advanced?'':appliedFilters()}
@@ -1368,42 +1234,20 @@ function renderHome(){
       </section>
     </main></div>${selectionDock()}</div>`;
 }
-
 function renderSaved(){
   return `<div class="plaza-wrap"><div class="page-scroll"><main class="plaza saved-page">
     <h1>收藏夹</h1><p class="sub22">收藏只保存在这台设备的浏览器中。</p>
     ${S.savedFilters.length?`<h3>常用筛选</h3><div class="pin-list">${S.savedFilters.map((f,i)=>`<div><button class="flat-btn" data-action="run-pin" data-index="${i}">${icon('search',16)}${esc(f.label)}</button><button class="icon-close" data-action="unpin" data-index="${i}" aria-label="删除筛选">${icon('x',16)}</button></div>`).join('')}</div>`:''}
     <h3>收藏的论文 · ${S.saved.length}</h3>
-    ${listingBar()}${S.saved.map(listCard).join('')||'<div class="no-results">打开论文广场，点题名右侧的书签保存论文。<p><button class="btn primary" data-action="plaza">去找论文</button></p></div>'}
+    <div class="cn-shelf">${S.saved.map(campusCard).join('')||'<div class="no-results">打开论文广场，点题名右侧的书签保存论文。<p><button class="btn primary" data-action="plaza">去找论文</button></p></div>'}</div>
   </main></div>${selectionDock()}</div>`;
 }
-function renderUpload(){
-  const fileInfo=previewCount(S.files);
-  return `<div class="page-scroll"><main class="upload-page"><div class="hero22"><h1>导入复核</h1><p>粘贴论文编号，或上传已有材料。</p></div>
-    <div class="upload-box" id="composer">
-    ${S.files.length?`<div class="pretty-files"><div class="fhead"><b>${S.files.length} 个文件 · ${fileInfo.count} 组</b><button class="flat-btn" data-action="clear-files">全部移除</button></div>
-    ${S.files.map((x,i)=>`<div class="file22">${icon('doc',17)}<span>${esc(x.path)}</span><small>${(x.file.size/1024).toFixed(1)} KB</small><button data-index="${i}" data-action="remove-file" aria-label="移除文件">${icon('x',14)}</button></div>`).join('')}</div>`:
-    `<textarea rows="4" id="queryInput" aria-label="论文标识列表" maxlength="14000" placeholder="粘贴 DOI、PMID、PMC 或文章链接，可一次粘贴多行">${esc(S.input)}</textarea>
-    <button class="file-drop" data-action="choose-files">${icon('paperclip',21)}<b>选择文件或拖到这里</b><small>PDF、TXT、Markdown、CSV、Excel、PNG、JPEG、WebP</small></button>`}
-    <div class="upload-footer"><button class="flat-btn" data-action="choose-folder">${icon('folder',18)}选文件夹</button><button class="flat-btn" data-action="load-ids">${icon('doc',16)}导入题录</button><span class="flex-spacer"></span>
-    <button class="btn primary" data-action="submit">选择复核方式 ${icon('arrow',15)}</button></div></div>
-    <div class="under-note">每份 PDF、文字稿各计一篇。同一文件夹内的图片与表格合为一组。最多 100 个文件、合计 25 MB。</div>
-    <details class="tips22"><summary>哪些内容能自动核对？</summary>
-      <p>「导入题录」可从 RIS、BibTeX、CSV、TSV 或 TXT 提取有 DOI 等标识的条目。只导入标识符，核对列表后再提交。</p>
-      <p>DOI 和链接按公开题录查找，最多 50 个。每批尝试读取前 10 篇可获取的 Europe PMC XML 正文及规则表格。未取到的图片和补充材料需自行上传。</p>
-      <p>PDF 只读取可提取的文字层，不含 OCR。文本可检查部分统计式、重复 DOI 和批内文字重合。独立 PNG 可比较同尺寸像素与镜像，JPEG 与 WebP 仅核对整份文件是否相同。</p>
-      <p>支持 .xlsx、.xlsm、.csv 和 .tsv。图片和表格按文件夹分组，主目录下最多再嵌套一级子目录。</p>
-    </details>
-  </main></div>`;
-}
-
 function extraDialog(d){
   const head=t=>`<div class="dialog-head"><h2 class="dialog-title">${t}</h2>${cancelIcon()}</div>`;
   if(d.type==='language')return PaperZH.settings(head);
   if(d.type==='schools')return schoolsHtml();
   if(d.type==='wall')return campusWall(d);
   if(d.type==='paper')return paperPreview(d);
-  if(d.type==='basket')return `<section class="dialog" role="dialog" aria-modal="true">${head('待复核 · '+S.selection.length+' 篇')}<div class="basket">${S.selection.map((p,i)=>`<div><span>${esc(p.title)}</span><button class="flat-btn" data-action="drop-selected" data-index="${i}">移除</button></div>`).join('')}</div><div class="dialog-actions"><button class="btn outline" data-action="citations">导出题录</button><button class="btn primary" data-action="review-selected">批量复核</button></div></section>`;
   if(d.type==='export'||d.type==='citations'){
     const paper=d.type==='citations',n=paper?(S.selection.length||listRows().length):S.report.items.length;
     return `<section class="dialog medium" role="dialog" aria-modal="true">${head(paper?'导出题录 · '+n+' 篇':'导出报告')}<div class="export-options">
@@ -1417,10 +1261,35 @@ function extraDialog(d){
   if(d.type==='clear')return `<section class="dialog narrow" role="dialog" aria-modal="true">${head('清除复核记录？')}<p>${Account.user()?'将永久删除此账号的全部复核摘要，其他设备也无法再查看。游客记录不受影响。':'将删除此浏览器保存的游客报告和预览。已下载的报告和收藏不受影响。'}</p><p id="accountError" class="inline-error" role="alert" hidden></p><div class="dialog-actions"><button class="btn" data-action="close-dialog">取消</button><button class="btn primary" data-action="clear-now">确认清除</button></div></section>`;
   return '';
 }
+function auditCoverage(p){
+  const a=p.audit;if(!a)return '';
+  const v=a.visual;
+  const counts=[a.numeric?num(a.numeric)+' 项数值复算':'',p.coverage?.tests?num(p.coverage.tests)+' 项 t 检验':'',v?num(v.pairs)+' 对 PDF 图块':''].filter(Boolean);
+  return `<details class="audit-trace"><summary>程序核对范围${counts.length?' · '+counts.join(' · '):''}</summary>
+    <p>${esc(a.format)} · ${num(p.coverage?.textChars||0)} 个提取字符。按同一图表编号对照正文与图注，核对能识别的统计式、比例与显著性标记。未识别的项目仍需查看原件。</p>
+    <p>${v?'筛选 '+num(v.checked)+' 块位图，比较 '+num(v.pairs)+' 对。'+esc(v.limits.join(' ')):'没有取得可筛查的 PDF 位图，可上传期刊 PDF。'}</p>
+    ${a.sha256?'<p>本次材料 SHA-256 <code>'+esc(a.sha256)+'</code></p>':''}</details>`;
+}
+function reportVision(p){
+  const v=PaperReading.visionSummary(p.vision);
+  if(!v)return '';
+  if(!v.rows.length)return `<p class="vision-status">${esc(v.title)} · ${esc(v.message)}</p>`;
+  return `<details class="audit-trace vision-report" open>
+    <summary>${esc(v.title)}${v.model?' · '+esc(v.model):''}</summary>
+    ${v.rows.map(row=>`<section><b>${esc(row.location)}</b><div>${esc(row.observation)}</div>
+    ${row.uncertainty?'<p>待核实　'+esc(row.uncertainty)+'</p>':''}</section>`).join('')}
+    <p>${esc(v.message||v.note)}</p></details>`;
+}
 function reportReview(p){
-  if(!p.aiReview)return '';
-  const a=p.aiReview;
-  return `<div class="paper-feedback"><b>AI 复核建议</b><div><span>关注点</span>${esc(a.scope)}</div><div><span>其他解释</span>${esc(a.alternative)}</div><div><span>下一步</span>${esc(a.question)}</div></div>`;
+  const vision=reportVision(p);
+  if(p.aiSkipped)return `<div class="paper-feedback"><b>${p.aiSubmitted?'已提交 · AI 未完成':'已跳过 AI · 不扣额度'}</b><p>${esc(p.aiSkipped)}</p></div>`+vision;
+  if(!p.aiReview)return vision;
+  const a=p.aiReview,anchors=a.anchors||[];
+  const trace=!p.aiFullText?'':anchors.length?`<details class="audit-trace" open><summary>在原文中定位到 ${anchors.length} 处引用</summary>
+    ${anchors.map(x=>`<blockquote><b>${esc(x.location)}</b> ${esc(x.quote)}</blockquote>`).join('')}
+    <p>逐行匹配了引文。引文含义和数据口径需另行核实。${a.requested>anchors.length?'未能定位的引用未展示。':''}</p></details>`:
+    '<p class="quiet">没有可逐字定位的模型引文，以下意见需对照原件。</p>';
+  return `<div class="paper-feedback"><b>AI 复核建议</b>${p.aiFullText?'<span> · 全文精读，已发送 '+num(p.aiFullText.chars)+' 字符</span>':p.aiExcerptCount?'<span> · 已向模型发送 '+num(p.aiExcerptCount)+' 段节选</span>':''}<div><span>核对结果</span>${esc(a.scope)}</div>${trace}<div><span>其他解释</span>${esc(a.alternative)}</div><div><span>下一步</span>${esc(a.question)}</div></div>`+vision;
 }
 function itemExtras(p){
   const figures=p.figures||[];
@@ -1490,9 +1359,9 @@ function extraActions(action,data){
     case 'field':changeFeed('field',data.value);break;
     case 'journal-feed':changeFeed('journal',currentFilter().journal===data.value?'':data.value);break;
     case 'batch':S.batch=!S.batch;render();break;
-    case 'tour-search':refreshHeaderTour();S.advanced=true;setPage('home');$('#org')?.focus();break;
-    case 'tour-upload':refreshHeaderTour();setPage('upload');break;
-    case 'upload':setPage('upload');break;
+    case 'tour-search':refreshHeaderTour();setPage('home');break;
+    case 'tour-upload':refreshHeaderTour();ReviewChat.open();break;
+    case 'upload':ReviewChat.open();break;
     case 'saved':setPage('saved');break;
     case 'current-report':setPage('result');break;
     case 'review-back':reviewBack();break;
@@ -1541,22 +1410,25 @@ function extraActions(action,data){
       const p=S.dialog?.type==='paper'?S.dialog.paper:sourceRows[i];
       if(!p)return toast('列表已更新，请重新选择');
       if(action==='single')return ReviewChat.open(p);
-      return ReviewChat.copyUrl(paperLink(p));
+      return copyText(paperLink(p),'已复制原文链接');
     }
-    case 'review-selected':prepareSelected(S.selection);break;
+
     case 'basket':case 'citations':case 'export':case 'clear':S.dialog={type:action};renderOverlay();break;
     case 'clear-now':Account.clearHistory();break;
     case 'export-json':closeDialog();download('PaperLens-'+showDate()+'.json',JSON.stringify(S.report,null,2),'application/json');break;
     case 'export-csv':case 'export-ris':closeDialog();listExport(action.slice(7),data.report==='1'?S.report.items:null);break;
-    case 'load-ids':$('#idListInput').click();break;
+
     case 'remove-file':S.files.splice(i,1);render();break;
-    case 'set-mode':S.dialog.mode=data.value;S.dialog.error='';renderOverlay();break;
+    case 'set-mode':
+      if(S.dialog.mode!==data.value&&!S.dialog.testing){
+        S.dialog.mode=data.value;S.dialog.error='';S.dialog.webSearch=false;renderOverlay();
+      }
+      break;
     case 'confirm-mode':confirmMode();break;
-    case 'forget-key':personalKey='';S.mode='rules';S.modeChosen=false;S.dialog.error='';renderOverlay();toast('已清除本页的个人 Key');break;
-    case 'retry-ai':if(S.pending){S.dialog={type:'confirm',mode:'personal',autoPpt:S.autoPpt,save:S.record};renderOverlay();}else openSettings();break;
+    case 'forget-key':personalKey='';S.mode='shared';S.modeChosen=false;ReviewChat.revoke();S.dialog.error='';renderOverlay();paintQuota();toast('已清除本页的个人 Key');break;
+    case 'retry-ai':ReviewChat.open();break;
   }
 }
-
 function rateChip(r) {
   if (!r) return '';
   const lv = esc(r.level || r.tone || 'info');
@@ -1575,6 +1447,33 @@ function findingHtml(h) {
     <div class="finding-loc">${esc(h.location || '')}</div>
   </button>`;
 }
+function verificationRows(p) {
+  const a=p?.verification;
+  if(!a)return [];
+  const c=a.counts, g=p.vision?.coverage, x=a.cross, tags={conflict:'有差异',unknown:'未核实',pass:'按所列数据相符'};
+  const order={conflict:0,unknown:1,pass:2};
+  const entries=[...a.ledger].sort((u,v)=>order[u.status]-order[v.status]);
+  const status={read:'已读',partial:'部分可读',missed:'未读到',skipped:'已跳过'};
+  const feedback=a.checks.filter(t=>t.status!=='未反馈').length;
+  const index=x.links.map(l=>[l.label,l.locations.map(([p,ls])=>'第 '+p+' 页第 '+ls.join('、')+' 行').join(' / ')]);
+  return [
+    [`逐项复算 · ${c.evaluated} 项已算，${c.conflicts} 项有差异，${c.unknown} 项未核实`,
+      '按文中信息可重算的关系列项。未核实包含缺分母、口径不清的数字行及编号。图中数字来自转录，请对照原图。'+(c.suggested?'其中 '+c.suggested+' 项为模型配对建议，仅列待核实，不算程序差异。':'')+(c.omitted?'另有 '+c.omitted+' 项未展开。':'')+(c.clipped?'材料超过处理范围，清单不完整。':''),
+      entries.map(l=>[`第 ${l.page} 页${l.region?' · '+l.region:'第 '+l.line+' 行'} · ${l.label} · ${tags[l.status]}`,[l.observed,l.computed?(l.proposal?'候选算式 ':'复算 ')+l.computed:'',l.refs?.length?'依据 '+l.refs.map(r=>'第 '+r.page+' 页第 '+r.line+' 行').join('、'):'',l.detail].filter(Boolean).join('　'),l.status])],
+    [g?`图表清单 · 已读 ${g.covered}/${g.total} 项，${g.missing} 项未完整读取`:'图表清单 · 未取得覆盖记录',
+      '按已识别的标题、图块和表格区域统计。未识别的图表不在分母中，收到观察也需回查原件。',
+      (g?.items||[]).map(t=>[`第 ${t.page} 页 · ${t.region} · ${status[t.status]||'未确认'}`,t.reason||'',t.status==='read'?'pass':'unknown'])],
+    [`跨页对照 · ${x.pairs.length} 组原句，${x.links.length} 条索引`,
+      '对照项保留两端原文。索引只标注可关联的页行，同一术语或不同数字本身不能证明矛盾。'+(x.more?'另有 '+x.more+' 条索引未展开。':''),
+      [...x.pairs.map(t=>[`${t.source} · 第 ${t.pages[0]} 页第 ${t.lines[0]} 行 ↔ 第 ${t.pages[1]} 页第 ${t.lines[1]} 行`,`“${t.left}” ↔ “${t.right}”　${t.result}`]),...index]],
+    [`复核方向 · 模型反馈 ${feedback}/${a.checks.length} 项`,
+      `${a.skill.name} v${a.skill.version} · ${a.skill.methods} 条方法。反馈含不适用与缺少材料，未反馈项不算通过。`,
+      a.checks.map(t=>[t.id+' '+t.title+' · '+t.status,t.reason,t.status==='未反馈'?'unknown':''])]
+  ];
+}
+function verificationPanel(p) {
+  return verificationRows(p).map(([title,note,rows])=>`<details class="audit-trace audit-list"><summary>${esc(title)}</summary><p>${esc(note)}</p><div>${rows.map(([a,b,k])=>`<section class="${k==='conflict'?'diff':''}"><b>${esc(a)}</b>${b?'<div>'+esc(b)+'</div>':''}</section>`).join('')}</div></details>`).join('');
+}
 function renderResults() {
   const r = S.report;
   const counts = { '优先': r.priority || 0, '全部线索': r.hits || 0, '论文': r.papers || 0 };
@@ -1591,7 +1490,7 @@ function renderResults() {
       const gallery = Array.isArray(p.gallery) && p.gallery.length
         ? `<div class="gallery-row">${p.gallery.map((g, i) => `<button class="gallery-thumb" data-action="view-gallery" data-paper="${esc(p.paper)}" data-index="${i}" title="${esc(g.name)}"><img src="${esc(g.dataUrl)}" alt="${esc(g.name)}"></button>`).join('')}</div>`
         : '';
-      const ai=reportReview(p);
+      const ai=items.length===1?'':auditCoverage(p)+reportReview(p);
       const abs = p.abstract ? `<div class="paper-abstract">${esc(p.abstract.slice(0, 320))}${p.abstract.length > 320 ? '…' : ''}</div>` : '';
       return `<div class="paper-item">
         <div class="paper-title-row">${rateChip(p.rating)}<div class="paper-title">${esc(p.paper)}&nbsp;&nbsp;&nbsp;&nbsp;${esc(p.title)}</div></div>
@@ -1638,7 +1537,9 @@ function renderResults() {
       ${rq ? `<div class="ai-sub">延伸问题（点击重新检索）</div><div class="chip-row">${rq}</div>` : ''}
     </div>`;
   }
-  if (r.aiSummary) aiCards += `<div class="ai-card summary"><div class="ai-card-head">${icon('star', 16)}<span>AI 复核建议 · 逐篇详情在「论文」中</span></div><div class="ai-rationale">${esc(r.aiSummary)}</div></div>`;
+  const single=r.items?.length===1?r.items[0]:null;
+  if (r.aiSummary) aiCards += `<div class="ai-card summary"><div class="ai-card-head">${icon('star', 16)}<span>${single&&single.verification?'复核概览':single?'AI 复核摘要':'AI 复核建议 · 逐篇详情在「论文」中'}</span></div><div class="ai-rationale">${esc(r.aiSummary)}</div></div>`;
+  if(single)aiCards+=auditCoverage(single)+reportReview(single);
   if(r.knowledge){
     const k=r.knowledge;
     aiCards+=`<section class="ai-card web-results">
@@ -1647,7 +1548,7 @@ function renderResults() {
       ${k.sources.map(ref=>`<a href="${safeUrl(ref.url)}" target="_blank" rel="noreferrer noopener">[${esc(ref.id)}] ${esc(ref.title)} · ${esc(ref.host)} ${icon('arrow',12)}</a>`).join('')}
       <p class="quiet">${esc(k.message)}</p></section>`;
   }
-  if (r.aiError) aiCards += `<div class="ai-card warn"><div class="ai-rationale">${esc(r.aiError)}</div>${S.pending&&r.mode==='shared'?'<button class="linkish" data-action="retry-ai">改用个人 Key 复核</button>':''}</div>`;
+  if (r.aiError) aiCards += `<div class="ai-card warn"><div class="ai-rationale">${esc(r.aiError)}</div>${r.paperCode&&r.mode==='shared'?'<button class="linkish" data-action="retry-ai">返回复核窗口</button>':''}</div>`;
   const primaryPaper = (r.items && r.items[0] && r.items[0].paper) || (r.findings && r.findings[0] && r.findings[0].paper) || 'P001';
   return `<div class="page-wrap">
     <div class="result-head">
@@ -1659,15 +1560,17 @@ function renderResults() {
     </div>
     <div class="page-scroll">
       <div class="stats-card">
-        <div><div class="stat-num">${r.papers || 0}</div><div class="stat-label">纳入记录</div></div>
-        <div><div class="stat-num">${r.values || 0}</div><div class="stat-label">表格数值</div></div>
-        <div><div class="stat-num">${r.pairs || 0}</div><div class="stat-label">图像对</div></div>
+        ${r.items?.some(p=>p.coverage?.textChars||p.abstract)?`<div><div class="stat-num">${r.items.filter(p=>p.coverage?.textChars>0).length}/${r.papers || 0}</div><div class="stat-label">读到正文</div></div>`:`<div><div class="stat-num">${r.papers || 0}</div><div class="stat-label">纳入记录</div></div>`}
+        <div><div class="stat-num">${single?.verification?.counts?.evaluated??r.values??0}</div><div class="stat-label">${single?.verification?"已复算":"表格数值"}</div></div>
+        <div><div class="stat-num">${(r.pairs||0)+(single?.coverage?.pdfImagePairs||0)}</div><div class="stat-label">图像对</div></div>
         <div><div class="stat-num">${r.priority || 0}</div><div class="stat-label">优先复核</div></div>
       </div>
+      ${single?.coverage?.textChars?`<div class="read-status"><span>${esc(single.origin||'文件文字层')}</span><span>读取 ${num(single.coverage.textChars)} 字符</span>${!single.verification&&/PDF/i.test(single.origin||single.title||'')?'<span>PDF 表格按文本读取，不计入独立表格数值</span>':''}</div>`:''}
       ${ratingCard}
       ${r.summary ? `<div class="result-summary">${esc(r.summary)}</div>` : ''}
       ${warning}${model}
-      ${r.debited?'<div class="result-meta">本批已使用共享额度 '+Number(r.debited)+' 篇</div>':''}
+      ${r.debited?'<div class="result-meta">'+(r.quota?.unlimited===true?'站长已提交 ':'本次已使用共享额度 ')+Number(r.debited)+' 篇</div>':''}
+      ${verificationPanel(single)}
       ${aiCards}
       <div class="tabs">${tabs}</div>
       <div class="rule"></div>
@@ -1749,9 +1652,7 @@ function updateHistoryList() {
   const hint = document.getElementById('historyHint');
   if (hint) hint.classList.toggle('hidden', !!S.historyQuery);
 }
-
 /* ------------------------------------------------------------- overlays */
-
 function renderOverlay() {
   const layer = document.getElementById('overlay');
   const d = S.dialog;
@@ -1766,17 +1667,16 @@ function renderOverlay() {
   else if (d.type === 'gallery') html = galleryHtml(d);
   else if (d.type === 'related') html = relatedHtml(d);
   else if (d.type === 'method') html = methodHtml(d);
-  else if (d.type === 'attach') html = attachHtml();
   else if (d.type === 'warn') html = warnHtml(d);
   else html=extraDialog(d);
   layer.innerHTML = html;
   layer.classList.add('open');
-  if(d.type==='account')$('#accountName')?.focus({preventScroll:true});
+  if(d.type==='account'&&!(d.welcome&&matchMedia('(pointer:coarse)').matches))$('#accountName')?.focus({preventScroll:true});
   if(d.type==='paper')PaperZH.refresh(layer);
   if(d.type==='language')PaperZH.status();
   if(d.type==='wall'){drawWall();$('#wallSearch')?.focus({preventScroll:true});}
   if(d.type==='schools'){updateSchools();$('#schoolFilter')?.focus();}
-  if(['settings','confirm'].includes(d.type))updateConfirmation();
+  if(['settings','confirm'].includes(d.type)){updateApiTarget();updateConfirmation();}
   if(!layer.contains(document.activeElement))layer.querySelector('button')?.focus({preventScroll:true});
 }
 function allImages(h) {
@@ -1891,16 +1791,6 @@ function methodHtml(d) {
     ${safeLink ? `<div class="method-link-label">${esc(safeLink.label)}</div><a class="btn outline" href="${esc(safeLink.url)}" target="_blank" rel="noopener noreferrer">${icon('arrow', 16)}<span>打开原片</span></a>` : ''}
   </div>`;
 }
-function attachHtml() {
-  return `<div class="dialog attach" role="dialog" aria-modal="true" aria-label="添加材料">
-    <div class="dialog-head"><h2 class="dialog-title">添加材料</h2><button class="icon-close" data-action="close-dialog" aria-label="关闭">${icon('x', 18)}</button></div>
-    <div class="attach-actions">
-      <button class="btn block" data-action="choose-files">${icon('paperclip', 18)}<span>选择文件</span></button>
-      <button class="btn block" data-action="choose-folder">${icon('folder', 18)}<span>选择文件夹</span></button>
-    </div>
-    <p class="attach-note">每篇论文放在一个一级子文件夹。表格和图片按目录分组，PDF 和文字稿可跨篇比对。</p>
-  </div>`;
-}
 function warnHtml(d) {
   return `<div class="dialog narrow" role="dialog" aria-modal="true" aria-label="${esc(d.title)}">
     <h2 class="dialog-title">${esc(d.title)}</h2>
@@ -1908,9 +1798,7 @@ function warnHtml(d) {
     <div class="dialog-actions"><button class="btn primary large" data-action="close-dialog">${esc(d.actionLabel || '知道了')}</button></div>
   </div>`;
 }
-
 /* --------------------------------------------------------------- actions */
-
 function handleAction(action, data) {
   if(S.busy&&!['stop-task','toggle-theme','toggle-rail'].includes(action))return;
   if(action.startsWith('cnki-'))return CNKI.action(action,data);
@@ -1924,7 +1812,6 @@ function handleAction(action, data) {
     case 'toggle-rail':
       if (window.innerWidth < 990) { toast('拉宽窗口可展开侧栏'); return; }
       S.collapsed = !S.collapsed;
-
       render();
       break;
     case 'new-review':
@@ -1936,22 +1823,12 @@ function handleAction(action, data) {
       S.scrollReset = true;
       render();
       break;
-    case 'nav-cnki': setPage('cnki'); break;
+    case 'nav-cnki': setPage('cnki');CNKI.load();break;
     case 'nav-chat': ReviewChat.open(); break;
     case 'nav-history': setPage('history'); break;
     case 'nav-methods': setPage('methods'); break;
     case 'open-tutorial': S.menu = null; openTutorial(); break;
     case 'open-settings': S.menu = null; openSettings({ onboarding: false }); break;
-    case 'open-attach': S.dialog = { type: 'attach' }; S.menu = null; renderOverlay(); break;
-    case 'choose-files':
-      S.dialog = null; renderOverlay();
-      document.getElementById('fileInput').click();
-      break;
-    case 'choose-folder':
-      S.dialog = null; renderOverlay();
-      document.getElementById('folderInput').click();
-      break;
-    case 'clear-files': S.files = []; render(); break;
     case 'export-md': closeDialog();exportReport('md'); break;
     case 'export-txt': closeDialog();exportReport('txt'); break;
     case 'export-pptx': closeDialog();exportPptx(); break;
@@ -1968,7 +1845,6 @@ function handleAction(action, data) {
       break;
     }
     case 'run-demo': runDemo(); break;
-    case 'submit': prepareLocal(); break;
     case 'stop-task': stopTask(); break;
     case 'set-filter':
       S.viewFilter = data.filter;
@@ -2030,8 +1906,6 @@ function handleAction(action, data) {
     default: extraActions(action,data); break;
   }
 }
-
-
 let journalTimer,sourceCall,suggestPos=-1;
 function hideSuggestions(){
   for(const el of document.querySelectorAll('.suggest'))el.hidden=true;
@@ -2075,22 +1949,27 @@ function fieldChanged(t){
   else if(t.id==='methodSearch'){S.methodsQuery=t.value;updateMethodList();}
   else if(t.id==='historySearch'){S.historyQuery=t.value;updateHistoryList();}
   else if(t.id==='autoPpt'&&S.dialog)S.dialog.autoPpt=t.checked;
-  else if(t.id==='webSearch'&&S.dialog)S.dialog.webSearch=t.checked;
+  else if(t.id==='webSearch'&&S.dialog?.mode==='shared'){S.dialog.webSearch=t.checked;updateConfirmation();}
+  else if(t.id==='visionOpt'&&S.dialog?.type==='full-preview'){
+    S.dialog.vision=t.checked;
+    if(S.pending)S.pending.vision=t.checked;
+  }
   else if(t.id==='saveResult'&&S.dialog)S.dialog.save=t.checked;
   else if(t.id==='schoolFilter'||t.id==='province')updateSchools();
   else if(t.id==='wallSearch'&&S.dialog?.type==='wall'){S.dialog.term=t.value;drawWall();}
-  else if(t.id==='ownKey'&&S.dialog){S.dialog.error='';updateConfirmation();}
+  else if(t.closest('.api-fields'))updateApiTarget(t);
 }
 document.addEventListener('focusin',e=>{if(['org','journal'].includes(e.target.id))suggest(e.target);else if(!e.target.closest('.suggest'))hideSuggestions();});
 document.addEventListener('input',e=>{
+  if(!e.isComposing)ReviewChat.edit(e.target);
   fieldChanged(e.target);
   if(['org','journal'].includes(e.target.id)&&!e.isComposing)suggest(e.target);
 });
-document.addEventListener('compositionend',e=>{if(['org','journal'].includes(e.target.id))suggest(e.target);});
+document.addEventListener('compositionend',e=>{ReviewChat.edit(e.target);if(['org','journal'].includes(e.target.id))suggest(e.target);});
 document.addEventListener('change',e=>{
   const k=e.target.dataset.switch;
   if(['field','kind','sort'].includes(k)){changeFeed(k,e.target.value);return;}
-  if(e.target.matches('select,input[type=checkbox],input[type=date]'))fieldChanged(e.target);
+  if(e.target.matches('select,input[type=checkbox],input[type=date]')){ReviewChat.edit(e.target);fieldChanged(e.target);}
 });
 document.addEventListener('click',e=>{
   if(e.target===$('#overlay')){closeDialog();return;}
@@ -2098,6 +1977,7 @@ document.addEventListener('click',e=>{
   const el=e.target.closest('[data-action]');
   if(!el||el.tagName==='A'||el.disabled)return;
   e.preventDefault();
+  if(el.dataset.action.startsWith('desk-'))return ReviewChat.action(el.dataset.action,{...el.dataset,el});
   handleAction(el.dataset.action,el.dataset);
 });
 document.addEventListener('keydown',e=>{
@@ -2112,7 +1992,7 @@ document.addEventListener('keydown',e=>{
   }
   if(e.key==='F1'){e.preventDefault();if(!S.dialog)openTutorial();return;}
   if(S.dialog){
-    if(e.key==='Enter'&&t.id==='ownKey'){e.preventDefault();confirmMode();}
+    if(e.key==='Enter'&&t.id==='ownKey'){e.preventDefault();$('#confirmMode')?.focus();}
     if(e.key==='Tab'){
       const list=[...document.querySelectorAll('#overlay button:not([disabled]),#overlay input:not([disabled]),#overlay select,#overlay a[href],#overlay summary')];
       if(!list.length)return;
@@ -2138,16 +2018,14 @@ document.addEventListener('keydown',e=>{
     }
   }
   if(e.key==='Enter'&&t.closest('.filters-box')&&t.matches('input:not([type=checkbox])')){e.preventDefault();hideSuggestions();doSearch();return;}
-  if(e.key==='Enter'&&t.id==='queryInput'&&!e.shiftKey){e.preventDefault();prepareLocal();return;}
   if(e.key==='/'&&!t.matches('input,textarea,select')&&S.page==='home'){e.preventDefault();$('#globalQuery')?.focus();return;}
-  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='o'){e.preventDefault();S.dialog={type:'attach'};renderOverlay();}
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='o'){e.preventDefault();$('#fileInput').click();}
 });
-
 let dragDepth = 0;
 window.addEventListener('dragenter', (e) => {
   if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
   dragDepth++;
-  if (['home','upload'].includes(S.page) && !S.busy && !S.dialog) {
+  if (S.page==='chat' && !S.busy && !S.dialog) {
     const comp = document.getElementById('composer');
     if (comp) comp.classList.add('drag');
   }
@@ -2172,18 +2050,10 @@ window.addEventListener('drop', (e) => {
   const list = Array.from(e.dataTransfer.files).map((f) => ({ file: f, name: f.name, path: f.webkitRelativePath || f.name }));
   attachFiles(list);
 });
-
 /* ----------------------------------------------------------------- files */
 document.getElementById('fileInput').addEventListener('change', (e) => {
   const files = Array.from(e.target.files || []).map((f) => ({ file: f, name: f.name, path: f.webkitRelativePath || f.name }));
   e.target.value = '';
   attachFiles(files);
 });
-document.getElementById('folderInput').addEventListener('change', (e) => {
-  const files = Array.from(e.target.files || []).map((f) => ({ file: f, name: f.name, path: f.webkitRelativePath || f.name }));
-  e.target.value = '';
-  attachFiles(files);
-});
-
-
 doSearch();loadBootstrap();loadDirectory();syncQuota();Account.init();

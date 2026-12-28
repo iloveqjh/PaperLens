@@ -19,7 +19,7 @@ test('emergency stop aborts running work, blocks new requests, survives a restar
   });
   let start,aborted=false,calls=0;
   const started=new Promise(r=>{start=r;});
-  const engine={online:(payload,emit,{signal})=>new Promise((resolve,reject)=>{
+  const engine={local:(payload,emit,{signal})=>new Promise((resolve,reject)=>{
     calls++;
     signal.addEventListener('abort',()=>{aborted=true;reject(signal.reason);},{once:true});
     start();
@@ -37,8 +37,9 @@ test('emergency stop aborts running work, blocks new requests, survives a restar
       assert.equal(signed.status,200);
       cookie=signed.headers.get('set-cookie').split(';')[0];
     }
-    const submit=()=>fetch(url+'/api/search',{method:'POST',headers:{'Content-Type':'application/json',Cookie:cookie},
-      body:JSON.stringify({mode:'rules',refs:['W12345678']})});
+    if(!app.stopped())await (await fetch(url+'/api/plaza')).json();
+    const submit=()=>fetch(url+'/api/analyze',{method:'POST',headers:{'Content-Type':'application/json',Cookie:cookie},
+      body:JSON.stringify(require('./single-pdf.test').preview)});
     return {app,url,submit};
   }
   const first=await launch();

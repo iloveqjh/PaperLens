@@ -85,6 +85,25 @@ test('只公开固定静态路由和健康状态，拒绝跨站、主站 Cookie�
   assert.equal((await call('/api/login',{password:random(2400)})).status,413);
 });
 
+test('通知预览允许两千字中文，发送仅接受预览编号，改密和登录限制不变',async t=>{
+  const {dir,initial}=await fixture(t);
+  const routes=[];
+  const call=client(dir,{notices:{action:async(route,id,body,check)=>{
+    check();assert.match(id,/^[a-f0-9]{64}$/);routes.push(route);
+    return route==='preview'?{recipients:1,previewId:'example'}:null;
+  },expire:()=>{}}});
+  const draft={subject:'通知',audience:'all',names:[],text:'通知'.repeat(1000)};
+  const first=(await call('/api/login',{password:initial})).body.data.token;
+  assert.equal((await call('/api/notices/preview',draft,first)).status,403);
+  assert.equal((await call('/api/notices/send',{previewId:'example'})).status,401);
+  const token=(await call('/api/password',{password:initial,newPassword:random()},first)).body.data.token;
+  assert.equal((await call('/api/notices/preview',draft,token)).body.data.recipients,1);
+  assert.equal((await call('/api/notices/send',{previewId:'example',text:'new'},token)).status,400);
+  assert.equal((await call('/api/notices/send',{previewId:'example'},token)).status,200);
+  assert.equal((await call('/api/notices/status',{},token)).body.data,null);
+  assert.deepEqual(routes,['preview','send','status']);
+});
+
 test('首次强制改密，失效旧令牌，汇总脱敏，仅允许布尔暂停，退出后失效',async t=>{
   const {dir,initial,file}=await fixture(t);
   const secret=random();

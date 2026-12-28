@@ -5,8 +5,9 @@ const PaperZH=(()=>{
   const pref='pl.language',enabled='pl.local-zh.v1';
   const pair={sourceLanguage:'en',targetLanguage:'zh'};
   const memory=new Map(),pending=new Map(),calls=new Map();
-  const available=globalThis.Translator?Translator.availability(pair).catch(()=>null):Promise.resolve(null);
+  const available=Promise.resolve().then(()=>globalThis.Translator?.availability?.(pair)).catch(()=>null);
   let browserState,local=false,packSize=0,progress='',worker,requestId=0,native,ready,loading=false;
+  let percent=null,downloading=false;
   let run=false,queued=false;
   const mode=()=>{const val=storeLocal.get(pref);return Object.hasOwn(choices,val)?val:'zh';};
   const usePack=()=>storeLocal.get(enabled)==='1';
@@ -18,18 +19,23 @@ const PaperZH=(()=>{
   function status(){
     const note=document.querySelector('[data-translation-info]');
     const start=document.querySelector('[data-action="enable-zh"]');
+    const bar=document.querySelector('[data-zh-progress]');
+    if(bar){
+      bar.hidden=percent===null;
+      bar.value=percent??0;
+    }
     const canDownload=!packSize&&(browserState==='downloadable'||browserState==='downloading');
     const automatic=local||!!ready||browserState==='available'||!!(packSize&&usePack());
     if(note)note.textContent=progress||(local?'本站用离线引擎翻译公开题名和摘要。':ready||browserState==='available'?'此设备可离线翻译英文题名和摘要。':'已有中文题名会直接显示。其他英文内容可用本机语言包翻译。');
     if(start){
-      start.hidden=(!loading&&automatic)||(!packSize&&!canDownload);
-      start.disabled=loading;
-      start.textContent=loading?'正在启用…':canDownload?'启用浏览器内置翻译':'启用离线翻译 · 约 '+packSize+' MB';
-      if(!automatic&&!packSize&&!canDownload&&note)note.textContent='已显示内置中文题名。此设备暂时无法自动翻译其他内容。';
+      start.hidden=!downloading&&((!loading&&automatic)||(!packSize&&!canDownload));
+      start.disabled=loading&&!downloading;
+      start.textContent=downloading?'暂停下载':loading?'正在启用…':canDownload?'启用浏览器内置翻译':progress?'重试离线翻译':'启用离线翻译 · 约 '+packSize+' MB';
+      if(!automatic&&!progress&&!packSize&&!canDownload&&note)note.textContent='已显示内置中文题名。此设备暂时无法自动翻译其他内容。';
     }
     for(const b of document.querySelectorAll('[data-action="language"]')){
       const prompt=!automatic&&!usePack()&&(canDownload||packSize)&&mode()!=='original';
-      b.querySelector('span').textContent=prompt?'启用翻译':choices[mode()];
+      b.querySelector('span').textContent=percent!==null?'翻译 '+percent+'%':prompt?'启用翻译':choices[mode()];
       b.title=progress||'阅读语言';
     }
     const preview=document.querySelector('[data-zh-status]');
@@ -41,44 +47,75 @@ const PaperZH=(()=>{
         automatic?'保留原文，未取得可用译文':'可在广场上方启用翻译';
     }
   }
-  function resetWorker(){
+  function resetWorker(reason='离线翻译暂不可用，请重试。'){
     worker?.terminate();worker=null;ready=null;
-    for(const c of calls.values()){clearTimeout(c.timer);c.reject(Error('离线翻译暂不可用'));}
+    for(const c of calls.values()){clearTimeout(c.timer);c.reject(Error(reason));}
     calls.clear();
   }
   function send(args){
     if(!worker){
       worker=new Worker('/zh/worker.js',{type:'module'});
-      worker.onerror=resetWorker;
+      worker.onmessageerror=worker.onerror=()=>resetWorker('翻译组件无法启动，请用新版浏览器重试。');
       worker.onmessage=({data:m})=>{
         const job=calls.get(m.id);if(!job)return;
-        if(m.type==='progress'){progress='加载离线语言包 '+Math.round(m.progress)+'%';status();return;}
+        if(m.type==='progress'){
+          job.arm();
+          percent=Math.round(m.progress);
+          downloading=!!m.total&&m.loaded<m.total;
+          const mb=n=>(n/1e6).toFixed(1);
+          progress=m.total?(m.retry?'连接中断，正在重试 '+m.retry+'/2 · ':'下载翻译包 · ')+mb(m.loaded)+' / '+mb(m.total)+' MB'
+            :percent>=95?'正在启动翻译引擎…':percent>=90?'正在校验翻译包…':'正在连接翻译包…';
+          status();return;
+        }
         calls.delete(m.id);clearTimeout(job.timer);
         if(m.type==='error')job.reject(Error(m.error));else job.resolve(m.text);
       };
     }
     return new Promise((resolve,reject)=>{
       const id=++requestId;
-      calls.set(id,{resolve,reject,timer:setTimeout(resetWorker,args.type?180000:35000)});
+      // A slow connection can take many minutes. Only time out a stalled job.
+      const job={resolve,reject,arm(){
+        clearTimeout(job.timer);
+        job.timer=setTimeout(()=>resetWorker(args.type?'翻译包长时间无进展，请检查网络后重试。':'翻译超时，已保留原文。'),args.type?100000:35000);
+      }};
+      calls.set(id,job);job.arm();
       worker.postMessage({id,...args});
     });
   }
+  async function useNative(){
+    let timer;
+    const ctrl=new AbortController();
+    const arm=()=>{clearTimeout(timer);timer=setTimeout(()=>ctrl.abort(),100000);};
+    try{
+      arm();
+      native=await Translator.create({...pair,signal:ctrl.signal,monitor:m=>m.addEventListener('downloadprogress',e=>{
+        arm();percent=Math.round(e.loaded*100);progress='下载浏览器语言包 '+percent+'%';status();
+      })});
+    }catch{
+      browserState=null;
+      throw Error('浏览器翻译未能启动，请重试。');
+    }finally{clearTimeout(timer);}
+  }
   async function initialize(explicit=false){
     if(ready){await ready;return true;}
-    if(!explicit)await available;
-    if(ready){await ready;return true;}
-    if(browserState==='available'||explicit&&!packSize&&['downloadable','downloading'].includes(browserState)){
-      ready=Translator.create({...pair,monitor:m=>m.addEventListener('downloadprogress',e=>{
-        progress='下载浏览器语言包 '+Math.round(e.loaded*100)+'%';status();
-      })}).then(t=>{native=t;});
-    }else if(packSize&&(usePack()||explicit)){
-      ready=send({type:'warmup'});
-    }else return false;
-    try{await ready;progress='';return true;}
-    catch{resetWorker();storeLocal.remove(enabled);progress='翻译包未能加载，保留原文。请稍后重试。';return false;}
-    finally{status();}
+    try{
+      if(browserState==='available'||explicit&&!packSize&&['downloadable','downloading'].includes(browserState)){
+        ready=useNative();
+      }else if(packSize&&(usePack()||explicit)){
+        ready=send({type:'warmup'});
+      }else return false;
+      await ready;progress='';return true;
+    }catch(e){
+      resetWorker();storeLocal.remove(enabled);
+      progress=/^(翻译|浏览器|请用新版|离线|本地翻译|已暂停)/.test(e.message)?e.message:'翻译组件无法启动，请用新版浏览器重试。';
+      return false;
+    }finally{percent=null;downloading=false;status();}
   }
   async function enable(){
+    if(downloading){
+      resetWorker('已暂停下载。重试时会复用已缓存的分片。');
+      return;
+    }
     if(loading)return;
     loading=true;progress='准备离线翻译…';status();
     try{
@@ -139,7 +176,7 @@ const PaperZH=(()=>{
         try{
           if(server)results=(await api('zh',{ids:list.map(j=>j.record.ref),part:job.part},AbortSignal.timeout(30000))).result;
           else if(await initialize()!==false)results[job.record.ref]=await inBrowser(job.src);
-        }catch{progress='翻译暂不可用，已保留原文';}
+        }catch{if(!progress)progress='翻译暂不可用，已保留原文';}
         for(const item of list){
           pending.delete(item.src);
           const zh=results[item.record.ref];
@@ -184,6 +221,7 @@ const PaperZH=(()=>{
       ${head('阅读语言')}
       <div class="zh-options">${Object.entries(choices).map(([key,label])=>`<button data-action="set-language" data-value="${key}" aria-pressed="${mode()===key}">${label}</button>`).join('')}</div>
       <p data-translation-info aria-live="polite"></p>
+      <progress hidden data-zh-progress aria-label="离线翻译加载进度" max="100" value="0" style="width:100%;height:8px;accent-color:var(--ink)"></progress>
       <button hidden data-action="enable-zh" class="btn primary"></button>
       <p>英译中不使用 API Key，也不扣复核额度。复核和导出始终使用原文。</p>
     </section>`;

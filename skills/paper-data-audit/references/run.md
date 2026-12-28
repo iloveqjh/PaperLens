@@ -1,13 +1,5 @@
 # 使用手册
 
-## 从社区仓库使用
-
-将 `skills/paper-data-audit` 整个目录复制到要使用它的项目下的 `.agents/skills/`，使入口位于 `.agents/skills/paper-data-audit/SKILL.md`。重新打开该项目，在 Codex 里输入 `$paper-data-audit` 和材料路径。若已有同名目录，先比对本地改动再决定是否替换。
-
-从命令行运行时，先进入 `skills/paper-data-audit`。只检查两份合成稿可直接执行 `python -B -X utf8 scripts/check_integrity.py`。表格、图片和 PDF 需要额外依赖。可在独立虚拟环境运行 `python -m pip install -r requirements.txt` 后直接调用脚本。使用 `start.py` 启动器时，改用 `python scripts/start.py --setup` 创建启动器自己的环境，再执行 `python scripts/start.py --self-test`。安装依赖需要联网或已配置的本地缓存。
-
-无需配置在线模型即可运行本地规则。真实材料和输出请放在仓库外，尤其不要把审稿文件、私有笔记、凭据和原始数据添加到示例目录。项目代码和文档采用 [PolyForm Noncommercial 1.0.0](../LICENSE)。第三方内容依其原有许可处理。
-
 ## 新增的综合复核
 
 在 Skill 目录使用以下命令。系统 Python 3.11+ 可直接检查两份文字样例。旧版独立环境升级后，读取 PDF 前重跑一次 `python scripts/start.py --setup` 补齐依赖。已拿到 PaperLens 便携版，可在技能目录用 `..\..\runtime\python.exe -X utf8 -B` 替代命令开头的 `python` 运行具体脚本，无需额外安装。

@@ -25,8 +25,8 @@ function server(get){
 }
 
 test('分类目录能回查到学校和唯一的 OpenAlex 机构，选校与分组只能取交集',async()=>{
-  assert.equal(campuses.length,146);
-  for(const [group,n] of [['985',38],['211',114],['双一流',146]]){
+  assert.equal(campuses.length,147);
+  for(const [group,n] of [['985',39],['211',115],['双一流',147]]){
     const {members,missing}=groupInstitutions(group);
     assert.equal(missing,0);
     assert.equal(new Set(members.map(s=>s.oid)).size,n);

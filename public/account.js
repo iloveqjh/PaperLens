@@ -22,7 +22,7 @@ const Account=(()=>{
   function reloadIdentity(notify=false){
     ReviewChat.reset();CNKI.reset();
     // A full reload disposes pending file reads, reports, private inputs and the translation worker.
-    personalKey='';S.abort?.abort();S.searchAbort?.abort();
+    personalKey='';S.quota=null;S.abort?.abort();S.searchAbort?.abort();
     S.history=[];S.report=null;S.input='';S.files=[];S.pending=null;S.context=null;
     S.selection=[];S.saved=[];S.savedFilters=[];S.dialog=null;
     if(notify)channel?.postMessage('identity');
@@ -80,6 +80,7 @@ const Account=(()=>{
     }
     if(user())await loadHistory();
     else paint();
+    window.PaperGuide?.ready();
   }
 
   async function loadHistory(){
@@ -100,11 +101,12 @@ const Account=(()=>{
     }
   }
 
-  // The quota follows the public IP, regardless of which review mode the user selected.
+  // Only an authenticated quota response grants the owner display.
   function quotaState(){
     const q=S.quota;
     if(!q)return 'loading';
     if(!q.available)return q.reason==='address'?'address':'off';
+    if(q.unlimited===true)return 'unlimited';
     if(![q.remaining,q.limit,q.used,q.interval,q.wait,q.serverTime,q.resetAt].every(Number.isSafeInteger)||
       q.limit<=0||q.interval<=0||q.remaining<0||q.used<0||q.remaining!==Math.max(0,q.limit-q.used)||q.wait<0)return 'unknown';
     if(q.serverTime+Math.floor((Date.now()-S.quotaAt)/1000)>=q.resetAt)return 'loading';
@@ -121,6 +123,7 @@ const Account=(()=>{
   }
   function quotaTitle(state){
     const title='账号设置 · '+user().name;
+    if(state==='unlimited')return title+' · 站长 · 不限篇数';
     if(state!=='ready')return title;
     return title+' · 此 IP 今日共享额度剩余 '+percentLeft()+'%'+(S.quota.siteRemaining===0?' · 全站今日额度已用完':'');
   }
@@ -128,6 +131,7 @@ const Account=(()=>{
     return wait?timerText(wait)+' 后可提交':'可提交';
   }
   function quotaCard(state){
+    if(state==='unlimited')return '<strong>站长 · 不限篇数</strong><p>共享 AI 无需等待。每次 1 篇，全站暂停时不可用。</p>';
     if(state!=='ready'){
       const info={
         loading:'正在核对今日共享额度…',
@@ -135,7 +139,7 @@ const Account=(()=>{
         off:'共享 AI 未开启或暂不可用。',
         unknown:'暂时无法读取共享额度。'
       };
-      return `<strong>共享 AI 额度</strong><p>${info[state]}${state==='loading'?'':'可改用个人 Key 或仅规则复核。'}</p>`;
+      return `<strong>共享 AI 额度</strong><p>${info[state]}${state==='loading'?'':'可改用个人 Key。'}</p>`;
     }
     const q=S.quota,wait=Math.min(waitLeft(),q.interval);
     const exhausted=!q.remaining?'此 IP 今日额度已用完':q.siteRemaining===0?'全站今日额度已用完':'';
@@ -143,11 +147,11 @@ const Account=(()=>{
     return `<div class="account-quota-row"><strong>此 IP 今日共享额度</strong><b>剩余 ${percentLeft()}%</b></div>
       <progress aria-label="此 IP 今日共享额度剩余" value="${q.remaining}" max="${q.limit}"></progress>
       <div class="account-quota-row"><span>已用 ${q.used} 篇 · 剩余 ${q.remaining} 篇</span><span>北京时间 00:00 重置</span></div>
-      ${exhausted?`<p class="account-quota-warning">${exhausted}。可改用个人 Key 或仅规则复核。</p>`:`
-        <div class="account-quota-row account-quota-next"><strong>每 ${q.interval/60} 分钟可提交一批</strong><b id="accountQuotaWait">${cooldownLabel(wait)}</b></div>
+      ${exhausted?`<p class="account-quota-warning">${exhausted}。可改用个人 Key。</p>`:`
+        <div class="account-quota-row account-quota-next"><strong>每 ${q.interval/60} 分钟可提交一篇</strong><b id="accountQuotaWait">${cooldownLabel(wait)}</b></div>
         <progress aria-label="共享 AI 提交间隔进度" id="accountQuotaTimer" value="${q.interval-wait}" max="${q.interval}"></progress>
-        ${siteLimit?`<p class="account-quota-warning">全站今日仅剩 ${q.siteRemaining} 篇，本批最多可提交 ${q.siteRemaining} 篇。</p>`:''}`}
-      <p>校园网内使用同一公网 IP 的用户共用额度和提交间隔。个人 Key 和仅规则复核不占用共享额度。</p>`;
+        ${siteLimit?`<p class="account-quota-warning">全站今日仅剩 ${q.siteRemaining} 篇。</p>`:''}`}
+      <p>校园网内使用同一公网 IP 的用户共用额度和提交间隔。个人 Key 不占用共享额度。</p>`;
   }
   let lastQuota;
   function paintQuota(){
@@ -179,6 +183,29 @@ const Account=(()=>{
     const badge=name?`<i id="accountQuotaBadge" data-state="${state}">${quotaIcon(state)}</i>`:icon('user',16);
     return `<button class="account-btn ${name?'signed-in':''}" data-action="account-open" aria-label="${esc(title)}" title="${esc(title)}" ${!profile&&!identityError||S.busy?'disabled':''}>${badge}<span>${esc(label)}</span></button>`;
   }
+  function emailFields(notices=false){
+    queueMicrotask(syncCodeButton);
+    return `<label>${notices?'原注册邮箱':'邮箱'}<input id="accountEmail" type="email" name="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" required></label>
+      <label for="accountCode">邮箱验证码</label>
+      <div class="account-code">
+        <input id="accountCode" type="text" name="code" placeholder="6 位数字" autocomplete="one-time-code" inputmode="numeric" maxlength="6" aria-describedby="codeStatus" required>
+        <button id="sendAccountCode" type="button" class="btn outline" data-action="account-code">发送验证码</button>
+      </div>
+      <p id="codeStatus" class="quiet" role="status">${notices?'只能验证原注册邮箱。':'验证码 5 分钟内有效。每个邮箱可注册一个账号。'}</p>`;
+  }
+  function noticeControls(d){
+    const subscribed=user().notices===true;
+    if(!subscribed&&user().canSubscribe!==true)return '';
+    return `<details class="account-notices" ${d.noticeOpen?'open':''}>
+      <summary>站长邮件通知<span>${subscribed?'已订阅':'未订阅'}</span></summary>
+      ${subscribed?`<p class="quiet">退订后会停止接收站长邮件，并移除通知收件地址。</p>
+        <button class="btn outline block" data-action="account-unsubscribe">退订并移除地址</button>`:
+        `<form id="noticeForm" method="post" novalidate>
+          ${emailFields(true)}
+          <button type="submit" class="btn primary">验证并订阅</button>
+        </form>`}
+    </details>`;
+  }
   function accountDialog(d){
     const head=title=>`<div class="dialog-head"><h2 class="dialog-title" id="accountTitle">${title}</h2>${cancelIcon()}</div>`;
     const error='<p id="accountError" class="inline-error" role="alert" hidden></p>';
@@ -187,8 +214,9 @@ const Account=(()=>{
       const state=quotaState();
       body=`${head(esc(user().name))}
         <section id="accountQuota" data-state="${state}" aria-label="共享 AI 额度">${quotaCard(state)}</section>
-        <p class="desc">账号保留最近 10 条复核摘要。完整报告请在本次复核后导出。</p>
+        <p class="desc">账号保留最近 10 条复核摘要。管理员可查最近 30 天的复核记录，包括 IP 和对话。</p>
         <button class="btn outline block" data-action="nav-history">${icon('history')}查看复核记录</button>
+        ${noticeControls(d)}
         <p class="dialog-meta">退出将清除本页的个人 Key、待复核材料和当前报告，并恢复游客记录。</p>${error}
         <div class="dialog-actions"><button class="btn outline" data-action="account-logout">退出登录</button></div>`;
     }else if(d.waiting){
@@ -200,18 +228,10 @@ const Account=(()=>{
     }else{
       const available=profile.registrationEnabled===true;
       const register=d.register===true&&available;
-      const verify=register?`
-          <label>邮箱<input id="accountEmail" type="email" name="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" required></label>
-          <label for="accountCode">邮箱验证码</label>
-          <div class="account-code">
-            <input id="accountCode" type="text" name="code" placeholder="6 位数字" autocomplete="one-time-code" inputmode="numeric" maxlength="6" aria-describedby="codeStatus" required>
-            <button id="sendAccountCode" type="button" class="btn outline" data-action="account-code">发送验证码</button>
-          </div>
-          <p id="codeStatus" class="quiet" role="status">验证码 5 分钟内有效。每个邮箱可注册一个账号。</p>`:'';
-      if(register)queueMicrotask(syncCodeButton);
+      const verify=register?emailFields()+'<label class="notice-opt"><input type="checkbox" id="accountNotices" autocomplete="off">接收站长邮件通知（可选，随时退订）</label>':'';
       const warning=S.report||personalKey;
       body=`${head(register?'注册 PaperLens':'登录 PaperLens')}
-        <p class="desc">${d.expired?'登录已过期，请重新登录。':d.forReview?'复核需要登录。首次使用请注册账号，登录后继续。':'账号可保存最近 10 条复核摘要。'}</p>
+        <p class="desc">${d.expired?'登录已过期，请重新登录。':d.forReview?'复核需要登录。首次使用请注册账号，登录后继续。':d.welcome?'首次登录有操作引导。也可以先关闭窗口，逛逛论文广场。':'账号可保存最近 10 条复核摘要。'}</p>
         <form id="accountForm" method="post" novalidate>
           <label>用户名<input id="accountName" name="username" autocomplete="username" spellcheck="false" autocapitalize="none" maxlength="48" required></label>
           ${register?'<p class="quiet">2–24 个汉字、英文字母、数字、下划线或短横线。英文不分大小写。</p>':''}
@@ -247,22 +267,26 @@ const Account=(()=>{
     const delay=left>3600?Math.ceil(left/3600)+' 小时':left>120?Math.ceil(left/60)+' 分钟':left+' 秒';
     btn.textContent=sendingCode?'发送中…':left>0?delay+'后重发':nextCodeAt?'重新发送':'发送验证码';
     $('#accountEmail').readOnly=sendingCode;
-    $('#accountForm button[type="submit"]').disabled=sendingCode||!!S.dialog?.submitting;
+    const submit=$('#accountForm button[type="submit"]')||$('#noticeForm button[type="submit"]');
+    if(submit)submit.disabled=sendingCode||!!S.dialog?.submitting;
     if(left>0)codeTimer=setTimeout(syncCodeButton,left>120?Math.min(left-120,30)*1000:1000);
   }
   async function sendCode(){
-    if(!profile?.registrationEnabled||!safe()||!S.dialog?.register||sendingCode||nextCodeAt>Date.now())return;
+    if(!safe()||S.dialog?.type!=='account'||sendingCode||nextCodeAt>Date.now())return;
+    const notices=!!user();
+    if(notices?(user().canSubscribe!==true||user().notices===true):(!profile?.registrationEnabled||!S.dialog.register))return;
     const email=readEmail();if(!email)return;
     const field=$('#accountEmail'),status=$('#codeStatus');
     showError('');sendingCode=true;syncCodeButton();
     status.textContent='正在发送验证码…';
     try{
-      const data=await api('register/code',{email},AbortSignal.timeout(20000));
+      const data=await api(notices?'notices/code':'register/code',{email},AbortSignal.timeout(20000));
       nextCodeAt=Date.now()+(Number(data?.retryAfter)||60)*1000;
       if(field!==$('#accountEmail'))return;
       status.textContent='验证码已发送，5 分钟内有效。没收到请检查垃圾邮件。';
       const code=$('#accountCode');code.value='';code.focus();
     }catch(e){
+      if(notices&&e.status===401)return expired();
       if(e.status===429&&e.retryAfter>0)nextCodeAt=Date.now()+e.retryAfter*1000;
       if(field!==$('#accountEmail'))return;
       status.textContent='';
@@ -272,7 +296,7 @@ const Account=(()=>{
   document.addEventListener('input',e=>{
     if(e.target.id!=='accountEmail')return;
     $('#accountCode').value='';
-    $('#codeStatus').textContent='验证码 5 分钟内有效。每个邮箱可注册一个账号。';
+    $('#codeStatus').textContent=user()?'只能验证原注册邮箱。':'验证码 5 分钟内有效。每个邮箱可注册一个账号。';
     showError('');
   });
   async function submit(path,body){
@@ -290,10 +314,12 @@ const Account=(()=>{
       personalKey='';S.report=null;S.history=[];S.historyQuery='';S.context=null;S.pending=null;
       if(S.page==='result')S.page='home';
       channel?.postMessage('identity');
-      await init();
+      // Finish reading the new account's quota before resuming a guest's draft.
+      await Promise.all([init(),syncQuota(true)]);
       if(!user()||user().name!==signedIn.name)return reloadIdentity();
       if(S.dialog!==d)return reloadIdentity();
       S.dialog=null;render();
+      if(window.PaperGuide?.ready(d.resume))return;
       if(d.resume)d.resume();
       else toast('已登录 '+user().name);
     }catch(e){
@@ -310,7 +336,46 @@ const Account=(()=>{
       }
     }
   }
+  async function setNotices(subscribe){
+    const d=S.dialog,member=user();
+    if(!member||d?.type!=='account'||d.submitting||sendingCode||!safe()||
+      (subscribe?(member.canSubscribe!==true||member.notices===true):member.notices!==true))return;
+    const data={};
+    if(subscribe){
+      data.email=readEmail();if(!data.email)return;
+      data.code=$('#accountCode').value.trim();
+      if(!/^\d{6}$/.test(data.code)){
+        showError('请输入邮件中的 6 位数字验证码。');$('#accountCode').focus();return;
+      }
+    }
+    const controls=$('#overlay').querySelectorAll('button,input');
+    const button=subscribe?$('#noticeForm button[type="submit"]'):$('[data-action="account-unsubscribe"]');
+    const label=button.textContent;
+    d.submitting=true;showError('');
+    for(const el of controls)el.disabled=true;
+    button.textContent='正在更新…';
+    try{
+      await api(subscribe?'notices/subscribe':'notices/unsubscribe',data,AbortSignal.timeout(18000));
+      const current=await api('me',null,AbortSignal.timeout(10000));
+      if(current?.user?.name!==member.name)return reloadIdentity();
+      profile=current;
+      if(S.dialog!==d)return;
+      d.submitting=false;d.noticeOpen=true;renderOverlay();
+      $('.account-notices summary')?.focus();
+      if(current.user.notices!==subscribe)return showError('订阅状态已变更，请核对当前状态。');
+      toast(subscribe?'已订阅站长邮件通知':'已退订并移除通知地址');
+    }catch(e){
+      if(e.status===401)return expired();
+      if(S.dialog!==d)return;
+      d.submitting=false;
+      for(const el of controls)el.disabled=false;
+      button.textContent=label;
+      syncCodeButton();
+      showError(e.status?e.message:'暂时无法确认订阅状态，请刷新后查看。');
+    }
+  }
   document.addEventListener('submit',e=>{
+    if(e.target.id==='noticeForm'){e.preventDefault();return setNotices(true);}
     if(e.target.id!=='accountForm')return;
     e.preventDefault();
     if(S.dialog?.type!=='account'||S.dialog.submitting||user()||!profile?.enabled||!safe())return;
@@ -332,12 +397,12 @@ const Account=(()=>{
       showError('请输入邮件中的 6 位数字验证码。');
       return $('#accountCode').focus();
     }
-    submit('register',{name,password,email,code});
+    submit('register',{name,password,email,code,...($('#accountNotices')?.checked?{notices:true}:{})});
   });
 
   function historyNote(){
     if(!profile)return identityError?'暂时无法确认记录的归属。':'正在确认记录的归属…';
-    if(user())return esc(user().name)+' · 仅保存最近 10 条摘要，完整报告需单独导出。';
+    if(user())return esc(user().name)+' · 账号内保留最近 10 条摘要，完整报告需单独导出。';
     return (S.history.length?'下方是此浏览器保留的旧版游客报告。':'')+(profile.enabled?'<button class="linkish" data-action="account-open">登录查看最近 10 条复核摘要</button>':'登录服务尚未启用。');
   }
   function historyState(){
@@ -382,6 +447,7 @@ const Account=(()=>{
       case 'account-open':S.dialog={type:'account'};renderOverlay();if(user())syncQuota();break;
       case 'account-switch':if(profile?.registrationEnabled){S.dialog.register=!S.dialog.register;renderOverlay();}break;
       case 'account-code':return sendCode();
+      case 'account-unsubscribe':return setNotices(false);
       case 'account-logout':return submit('logout',{});
       case 'account-retry':
         if(S.dialog?.type==='account'){S.dialog.waiting=true;renderOverlay();return init();}

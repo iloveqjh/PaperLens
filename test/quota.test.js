@@ -46,6 +46,55 @@ test('冷却严格为 300 秒，每日上限 10 篇，超额整批拒绝，IP �
   assert.equal((await store.debit(req('203.0.113.9'),10)).used,10);
   assert.equal((await store.status(req('203.0.113.10'))).used,0);
 });
+test('同一请求逐篇扣款，仅首篇启动冷却，跨请求不能续扣',async t=>{
+  const {store,move,create}=await setup(t);
+  const send=store.batch(req(),3);
+  assert.equal((await store.status(req())).used,0);
+  assert.equal((await send()).wait,300);
+  move(50);
+  await assert.rejects(store.batch(req(),1)(),{code:'cooldown'});
+  const s=await send();
+  assert.equal(s.used,2);assert.equal(s.wait,250);
+  move(250);
+  const next=create().batch(req(),1);
+  assert.equal((await next()).used,3);
+  await assert.rejects(send(),{code:'superseded'});
+  await assert.rejects(next(),RangeError);
+  assert.equal((await store.status(req())).used,3);
+});
+test('连续送审每篇仍检查全站限额、暂停、动态 IP 日限与换日',async t=>{
+  const {store,move,env}=await setup(t,{PL_DAILY_SITE_LIMIT:'4'});
+  const send=store.batch(req(),6);
+  move(18*3600-10);
+  await send();
+  await store.setLimit(1);
+  await assert.rejects(send(),{code:'daily'});
+  await store.setLimit(10);
+  env.PL_SHARED_OFF='1';
+  await assert.rejects(send(),{code:'unavailable'});
+  env.PL_SHARED_OFF='0';
+  await store.debit(req('198.51.100.36'),3);
+  await assert.rejects(send(),{code:'site'});
+  assert.equal((await store.status(req())).used,1);
+  move(10);
+  await assert.rejects(send(),{code:'superseded'});
+  const nextDay=await store.status(req());
+  assert.equal(nextDay.used,0);assert.equal(nextDay.wait,290);
+});
+test('Redis 续扣需匹配第一笔扣款时间，不能延长冷却或加入另一批',async()=>{
+  const now=1800000000,commands=[];
+  const store=createQuota({UPSTASH_REDIS_REST_URL:'https://redis.invalid',UPSTASH_REDIS_REST_TOKEN:'test',QINIU_API_KEY:mockKey},
+    {transport:async(_,opts)=>{
+      commands.push(JSON.parse(opts.body));
+      const n=commands.length;
+      return {ok:true,json:async()=>({result:n===3?['superseded',now+330,3,now+300,3]:['ok',now+50*(n-1),n,now,n]})};
+    }});
+  const send=store.batch(req(),3);
+  await send();assert.equal((await send()).wait,250);
+  await assert.rejects(send(),{code:'superseded'});
+  assert.deepEqual(commands.map(c=>c.slice(5)),[[1,0,10],[1,0,10,now],[1,0,10,now]]);
+  assert.match(commands[1][1],/last~=batchStart/);
+});
 test('北京时间零点重算天数，跨日仍须冷却，支持全站日上限',async t=>{
   const {store,move}=await setup(t,{PL_DAILY_SITE_LIMIT:'6'});
   move(18*3600-20);
@@ -161,5 +210,7 @@ test('Redis 使用默认或管理员配置的上限，降低后允许查询超�
   assert.equal(used,8);
   assert.deepEqual(calls.map(c=>c.slice(5)),[[0,0,10],[8,0,10],[0,0,4],[1,0,4]]);
   assert.match(calls[0][1],/local limit=tonumber\(ARGV\[3\]\)/);
-  assert.match(calls[0][1],/if used\+n>limit then code='daily'/);
+  assert.match(calls[0][1],/if not owner and used\+n>limit then code='daily'/);
+  assert.match(calls[0][1],/local owner=ARGV\[5\]=='1'/);
+  assert.match(calls[0][1],/elseif cap>0 and total\+n>cap then code='site'/);
 });

@@ -52,3 +52,7 @@ zh/
 Thumbs.db
 .idea/
 .vscode/
+*.db
+*.db-wal
+*.db-shm
+**/paper-desk/

@@ -9,11 +9,11 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body,h1,h2,dl,dd,p{margin:0}
-button,input{font:inherit;color:inherit;border:1px solid var(--line);background:var(--card)}
+button,input,textarea{font:inherit;color:inherit;border:1px solid var(--line);background:var(--card)}
 button{cursor:pointer;border-radius:22px;min-height:36px;padding:7px 16px;font-size:14px;white-space:nowrap}
 button:hover{background:var(--over)}
 button:disabled{cursor:default;opacity:.55}
-:is(button,input):focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+:is(button,input,textarea):focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 .solid{border-color:var(--ink);background:var(--ink);color:var(--card);font-weight:600;min-height:42px;padding-inline:20px}
 .solid:hover{background:var(--ink);opacity:.8}
 .frame{width:min(980px,100% - 64px);margin-inline:auto}
@@ -39,7 +39,8 @@ main:has(#auth:not([hidden])) .message{max-width:425px}
 #auth h1{font-size:24px}
 #hint{margin:9px 0 24px}
 label{display:block;margin-top:18px;font-size:14px;font-weight:500}
-input{display:block;width:100%;min-height:45px;padding:9px 13px;border-radius:11px;margin-top:7px;background:var(--paper);font-size:16px}
+input,textarea{display:block;width:100%;min-height:45px;padding:9px 13px;border-radius:11px;margin-top:7px;background:var(--paper);font-size:16px}
+textarea{resize:vertical}
 #passwordRule{font-size:13px;margin-top:7px}
 #access button{display:block;width:100%}
 #submit{margin-top:24px}
@@ -89,6 +90,25 @@ input{display:block;width:100%;min-height:45px;padding:9px 13px;border-radius:11
 #usageTable td time span{display:block;font-size:12px}
 #usageTable td time span+span{color:var(--muted)}
 #usageTable tbody tr:hover{background:var(--paper)}
+#usageTable .mail-add{font-size:12px;font-weight:500;min-height:28px;padding:3px 10px;margin-top:5px}
+#mailPanel{scroll-margin-top:16px}
+#mailEditor,#mailReview{border-top:1px solid var(--line);padding-top:18px;margin-top:18px}
+#mailReview:focus{outline:none}
+#mailReview h3{font-size:17px;margin:0 0 6px}
+#mailForm label[for]{display:flex;justify-content:space-between;gap:8px}
+#mailForm label span{font-size:13px;font-weight:400;color:var(--muted)}
+#mailForm label span.problem,#mailReviewHint.problem{color:var(--danger)}
+.mail-audience{display:flex;gap:20px;border:0;min-width:0;margin:0;padding:0}
+.mail-audience legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.mail-audience label{display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;min-height:38px}
+.mail-audience input{width:17px;height:17px;min-height:0;padding:0;margin:0;accent-color:var(--ink)}
+#mailRefresh{border:0;padding-inline:7px;font-size:13px;color:var(--muted)}
+.mail-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:15px}
+.mail-copy{padding:17px 20px;border:1px solid var(--line);margin-block:16px;border-radius:12px;overflow-wrap:anywhere}
+.mail-copy strong{font-size:17px;font-weight:600}
+#mailTextView{white-space:pre-wrap;line-height:1.8;color:var(--ink);margin-top:12px}
+#mailProgressText{color:var(--ink);margin-top:16px}
+#mailProgress{display:block;margin-top:8px;width:100%;height:8px;accent-color:var(--ink)}
 .usage-nav{margin-top:17px;font-size:13px;color:var(--muted)}
 :is(#usagePrev,#usageNext):disabled{opacity:.45}
 :root{--danger:#a51f26;--warn-bg:#fff5f5}
@@ -135,6 +155,11 @@ input{display:block;width:100%;min-height:45px;padding:9px 13px;border-radius:11
   .metrics strong{margin-top:6px}
 }
 @media(max-width:560px){
+  .mail-audience{gap:14px}
+  #mailForm .section-head{gap:0 8px}
+  #mailRefresh{padding-inline:0}
+  .mail-actions button{flex:auto}
+  .mail-copy{padding:14px}
   .tools{gap:6px;font-size:12px}
   .tools button{font-size:13px;padding:6px 12px}
   #session{width:100%}
@@ -154,3 +179,19 @@ input{display:block;width:100%;min-height:45px;padding:9px 13px;border-radius:11
   #auth{border-radius:16px}
 }
 @media(prefers-reduced-motion:reduce){.toggle::after{transition:none}}
+
+#deskPanel{grid-column:1/-1;min-width:0}
+#deskSearch,#deskList>div,.desk-toolbar{display:flex;align-items:center;gap:12px}
+#deskSearch input{flex:1;min-width:0}
+#deskPanel button{flex:none}
+#deskPanel button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.desk-toolbar{margin:16px 0 12px;flex-wrap:wrap}
+#deskCount,#deskList small,#deskDetail p{color:var(--muted);font-size:13px}
+#deskList>div{border-top:1px solid var(--line);justify-content:space-between;padding:13px 0}
+#deskList>div>div,#deskDetail{overflow-wrap:anywhere}
+#deskList small{display:block;margin-top:6px}
+#deskDetail{padding:18px;border-radius:14px;background:var(--paper);margin-bottom:14px}
+#deskDetail h3{font-size:17px;line-height:1.6;margin:0}
+#deskDetail p{white-space:pre-wrap;line-height:1.7;margin:6px 0 12px}
+#deskDetail .tools{flex-wrap:wrap}
+@media(max-width:540px){#deskSearch{gap:7px}#deskList>div{align-items:flex-start;flex-direction:column}#deskSearch input{width:45%;font-size:14px}}
